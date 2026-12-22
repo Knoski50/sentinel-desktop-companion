@@ -1,4 +1,4 @@
-# Sentinel • Emblem edition
+# Sentinel • Phase 2 • System awareness and dialogue
 
 A stationary notification-area companion for x64 Windows 10 and 11. Runs offline as one unsigned executable. No installer, admin privileges, account or additional runtime required.
 
@@ -11,6 +11,18 @@ Download the repository ZIP, extract it, and run **dist/Sentinel.exe**. The embe
 The charcoal panel is created on demand. Drag its header, adjust sliders and switches, and close with ×. Preview width is capped to fit. The default white mark is 120 physical pixels wide plus transparent padding. A six-second pulse and a light sweep every third cycle affect only the glow. Speed is a percentage of the default rate.
 
 Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](settings.schema.json). Position is the top-left of the padded window in virtual desktop coordinates. Reset restores defaults while keeping position. The startup switch registers the quoted executable path under the current user's Windows Run key. Disable startup before moving or deleting the executable. Exit before manually editing settings.
+
+## System awareness
+
+![System awareness settings](docs/awareness.png)
+
+Open **System Awareness** to adjust thresholds and sampling, open the event checklist or inspect available sensors. Defaults are five seconds for utilization and ten seconds for temperatures. Three consecutive qualifying samples trigger CPU, GPU, RAM and thermal warnings. The fixed 80% RAM protection and 75% recovery boundary continue to work even if monitoring is disabled. The warning level is independent. With the default RAM warning at 78%, a rapid jump to 80% can enter silent mode without a message.
+
+Open **Dialogue** to select Gamer, Sarcastic or Professional, adjust position, opacity, text, timing and suppression, or send a local test message. See the [dialogue guide](docs/dialogue.md) for presets, event names and customization. All settings from Phase 1 are retained. Existing files without an awareness object load with defaults. Turn off Monitoring to stop the new sensor queries or Dialogue to keep readings while muting speech.
+
+The Win32 message thread handles USB device-interface and power notifications. One worker requests WinRT connectivity profiles and media status, including network change notifications. Internet availability comes from Windows, without application network probes. Connected profile names can appear on screen. No telemetry or activity log is stored. The application reads system idle time without capturing keys. It never requests track metadata.
+
+The main monitor uses GlobalMemoryStatusEx, GetSystemTimes, PDH engine counters, GetSystemPowerStatus, power plan APIs and local time. Windows power overlay names are distinct from manufacturer performance profiles. ASUS Silent, Performance and Turbo are unavailable without a reliable vendor provider. GPU temperature uses read-only WDDM data when exposed by the display adapter. CPU temperature requires an existing compatible Core Temp shared-memory reading in absolute Celsius on a single socket. Nothing is installed.
 
 ## Build
 
@@ -35,7 +47,7 @@ The build uses png to convert assets/emblem.png to two coverage masks. The appli
 
 ## Implementation and asset provenance
 
-src/lib.rs separates visual sampling from mode selection. src/desktop.rs owns the native message loop, reusable premultiplied BGRA surface, adaptive timers, tray and window lifecycle. src/desktop/panel.rs owns temporary settings resources. The renderer uses UpdateLayeredWindow and GDI. This small overlay avoids a dedicated graphics device. There is no Direct2D or DirectComposition backend in this build.
+src/lib.rs separates visual sampling from mode selection. src/desktop.rs owns the native message loop, reusable premultiplied BGRA surface, adaptive timers, tray and window lifecycle. src/desktop/panel.rs owns temporary settings resources. src/dialogue.rs implements selection and timing. src/desktop/monitor.rs and bubble.rs provide Windows integration using windows and windows-sys. The renderer uses UpdateLayeredWindow and GDI. This small overlay avoids a dedicated graphics device. There is no Direct2D or DirectComposition backend in this build.
 
 The PNG is a transparent adaptation generated from the supplied ROG image visible in chat. The original JPEG or PNG was unavailable as a file and is absent from this repository. The shape and glow may differ slightly. The asset is embedded at build time. ASUS and ROG marks belong to their owners. No affiliation is implied.
 

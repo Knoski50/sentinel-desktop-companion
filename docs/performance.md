@@ -1,17 +1,24 @@
-# Phase 1 release measurements
+# Sentinel 0.2 release measurements
 
-The bundled x64 release ran under Wine 10 on Debian Linux with Xvfb at 1280 × 800 and a two-CPU cgroup quota. The 120 px logo used default settings with the panel closed. Each scenario started a fresh process and warmed up for three seconds. A fullscreen fixture opened after warmup and settled for two more seconds. Each sample period lasted 12 seconds. Linux /proc process times were divided by elapsed wall time and the two-CPU quota. Mean RSS was sampled once per second. The separate Wine server, X server and desktop compositor are excluded.
+The packaged 64-bit Windows GNU release ran under Wine 10 on Debian Linux with Xvfb at 1280 × 800. The container allowed two logical CPUs. Each scenario used a new process with a 120 px emblem, normal monitoring and settings closed. After two seconds of warm-up, nine one-second Linux /proc samples measured mean resident memory and elapsed process CPU time divided by wall time and the two-CPU quota. The monitor-sized borderless popup had two additional seconds for detection. The dialogue case used --test-dialogue with Hold seconds set to 12 so the measurement covered a visible, steady bubble. It did not benchmark continuous typing.
 
-| Scenario | Mean RSS, MiB | CPU, % of quota |
+| Scenario | Mean RSS (MiB) | CPU (% of quota) |
 | --- | ---: | ---: |
-| Desktop | 19.18 | 1.21 |
-| Borderless fullscreen | 19.20 | 0.67 |
-| Hidden from launch | 19.07 | 0.00 |
+| Desktop | 23.59 | 1.55 |
+| Dialogue | 23.67 | 1.66 |
+| Fullscreen | 23.30 | 1.28 |
+| Hidden | 21.64 | 0.06 |
 
-Hidden CPU was below the counter resolution for this interval. The desktop and fullscreen CPU samples exceed the preferred 0.5% target in this environment. The runs are brief compatibility measurements. Windows GPU usage, GTX 1650 game performance, native CPU utilization and mixed-DPI behavior remain unverified. The fullscreen fixture was a monitor-sized Win32 popup. It verified the visible flag and WS_EX_TRANSPARENT on the emblem. No game or exclusive fullscreen was tested.
+The CPU target of 0.5% was missed during normal operation under Wine. Memory stayed below 40 MiB here. A separate initial test before suspending the fast timer during message holds measured 1.17% CPU on the desktop and 1.83% with dialogue visible. Test duration is short and baseline variation is large. These results cannot establish a native Windows performance improvement. The X server, Wine server, desktop compositor and GPU memory are excluded. No native Windows, discrete GPU or in-game frame-time measurements were available.
 
-The application samples RAM every five seconds and checks the foreground monitor every 500 ms. Pressure starts at 80% and remains latched until below 75%. Desktop animation uses 42 ms ticks. Pressure and fullscreen use 84 ms ticks and omit sweeps. Static and hidden modes stop the frame timer. Identical visual parameters skip pixel updates. These are caps, not measured frame rates. Unit tests cover RAM transitions, fullscreen policies, transparent pixels, white core, repeated-frame suppression and the six-second cycle at 50, 120 and 300 px. No physical RAM stress test was performed.
+## Verification
 
-## Native verification still needed
+The 10 release tests passed both as host tests and as a Windows test executable under Wine. See windows-tests.txt. They cover the existing pixel and operating-mode tests, simulated Wi-Fi transitions, power and charger edges, cooldowns, priority, missing readings, sustained thresholds, typing and fade timing, corner placement, suppression and JSON compatibility. A live Wine session opened both pages, persisted a 95% opacity change, displayed a test bubble and reported a visible, click-through overlay during the borderless fixture. The diagnostic text in wine-measurements.txt includes the emulated OS version. The hidden overlay's unshown 1 × 1 window is not a rendered logo.
 
-Run the EXE on Windows 10 and 11 with the panel closed. Record Task Manager process CPU, memory and GPU engine over at least two minutes each during idle, high RAM, a borderless game, static fullscreen and hidden operation. Compare game frame times with Sentinel on and off. Check focus, tray recovery, launch at sign-in, negative monitor coordinates and restart persistence. There can be a detection delay of roughly half a second when entering fullscreen. Exclusive fullscreen may obscure the logo. The panel uses fixed physical dimensions and mouse controls. Move to primary display recovers an off-screen position. The release is unsigned and may trigger SmartScreen.
+## Limits and native checks
+
+- No actual network, charger, power profile, USB, standby or temperature transitions were induced. Verify those on Windows. Network status uses Windows connection profiles, so VPNs, captive portals, several adapters and permission restrictions can affect the result. Wi-Fi profile names may differ from SSIDs. Very short transitions can be intentionally missed.
+- The GPU percentage is the busiest individual PDH engine instance, not aggregate board usage. Some hardware lacks readable temperature data. The sensor page labels missing readings unavailable. Vendor-specific ASUS modes are unavailable. Windows power overlay labels are independent of ASUS firmware profiles.
+- Media detection uses Windows' current media session, including video. Some players do not publish one. Sleep notifications may arrive too late to draw before suspension. USB interface events can represent several functions of one device.
+- Hidden mode stops overlay and dialogue rendering and drops optional sensor monitoring. Fullscreen and high RAM slow nonessential sampling to 30 seconds for metrics and 60 seconds for temperatures unless fullscreen alerts require normal sampling. The existing foreground check runs every 500 ms. Borderless detection is heuristic. Exclusive fullscreen can cover the logo. Check real games, Windows startup, mixed-DPI movement, tray behavior, battery-only operation and focus restoration on Windows 10 and 11.
+- The GDI settings panel is a fixed physical size. The bubble scales from the emblem monitor DPI when opened. The binary is unsigned. No administrator privileges are required.

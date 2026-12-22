@@ -1,0 +1,12 @@
+
+Microsoft Windows 10.0.19043
+     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+desktop 1.5507488425546307 23.5859375
+     0xc00007 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+     0xc00005 "Sentinel dialogue": ("sentinel.exe" "sentinel.exe")  279x57+843+614  +843+614
+dialogue 1.661678960206579 23.671875
+     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+overlay visible 1 transparent 1
+fullscreen 1.2763966574546526 23.3046875
+     0xc00001 "Sentinel": ("sentinel.exe" "sentinel.exe")  1x1+1030+665  +1030+665
+hidden 0.055526813359220634 21.64453125
