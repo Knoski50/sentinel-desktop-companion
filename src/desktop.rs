@@ -322,7 +322,7 @@ if mode.hidden||b.key=="test"&&mode.full||b.key!="test"&&!allowed(o,mode,b.key)|
             }
         }
         if let Some(p) = &mut panel {
-            p.draw(&c, mode, clock, dirty);
+            p.draw(&c, mode, clock, dirty||monitor.changed&&p.page==4,&monitor);
         }
         dirty = false;
         if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
@@ -337,7 +337,7 @@ if m.message>=WM_APP+3&&m.message<=WM_APP+5{continue}
         }
         if let Some(p) = &mut panel {
             if m.hwnd == p.h {
-                if p.handle(&m, &mut c) {
+                let close=p.handle(&m,&mut c); test|=std::mem::take(&mut p.test); if close {
                     panel = None
                 }
                 dirty = m.message != WM_MOUSEMOVE || m.wParam & 1 != 0;

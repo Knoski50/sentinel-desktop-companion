@@ -58,6 +58,7 @@ unsafe fn label(
     DeleteObject(f);
 }
 pub struct Panel {
+pub page:usize,pub test:bool,events:Vec<String>,
     pub h: HWND,
     x: i32,
     y: i32,
@@ -89,6 +90,7 @@ impl Panel {
             SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
         );
         Self {
+page:0,test:false,events:lines().into_keys().collect(),
             h,
             x: (a.left + a.right - W) / 2,
             y: (a.top + a.bottom - H) / 2,
@@ -101,7 +103,7 @@ impl Panel {
             failed: false,
         }
     }
-    unsafe fn layout(&mut self, c: &Config, mode: Mode) {
+    unsafe fn layout(&mut self, c: &Config, mode: Mode, mon:&monitor::Monitor) {
         let d = self.base.dc;
         block(d, 0, 0, W, H, 0x191718, 26);
         block(d, 12, 12, 252, 452, 0x100e10, 20);
@@ -109,7 +111,12 @@ impl Panel {
         label(d, "SENTINEL", 49, 34, 165, 21, TEXT, 0);
         label(d, "EMBLEM    /    01", 33, 67, 200, 12, MUTED, 0);
         block(d, 30, 129, 217, 188, 0x161316, 14);
-        label(d, "LIVE PREVIEW", 30, 324, 217, 11, MUTED, DT_CENTER);
+        for (i,name) in ["Overlay","System Awareness","Dialogue"].iter().enumerate(){
+let y=307+30*i as i32;
+let active=self.page==i||self.page>2&&i==1;
+if active{block(d,30,y,217,29,0x292028,9);block(d,31,y+5,4,18,RED,4);}
+label(d,name,46,y,197,14,if active{TEXT}else{MUTED},0);
+}
         block(d, 31, 401, 214, 42, 0x211f22, 12);
         block(d, 47, 418, 9, 9, RED, 10);
         label(
@@ -132,8 +139,9 @@ impl Panel {
             TEXT,
             0,
         );
-        label(d, "Overlay settings", 292, 28, 320, 24, TEXT, 0);
+        label(d, ["Overlay settings","System Awareness","Dialogue","Event switches","Sensor status"][self.page], 292, 28, 320, 24, TEXT, 0);
         label(d, "×", 639, 20, 42, 23, MUTED, DT_CENTER);
+if self.page!=0{self.extra(c,mon)}else{
         for (i, (name, v, min, max, unit)) in [
             ("Logo width", c.width, 50, 300, " px"),
             ("Brightness", c.brightness, 10, 100, "%"),
@@ -204,6 +212,7 @@ impl Panel {
             if self.failed { RED } else { MUTED },
             0,
         );
+        }
         GdiFlush();
         for px in self.base.bytes().chunks_exact_mut(4) {
             if px[..3] != [0, 0, 0] {
@@ -211,10 +220,11 @@ impl Panel {
             }
         }
     }
-    pub unsafe fn draw(&mut self, c: &Config, mode: Mode, clock: u64, dirty: bool) {
+    pub unsafe fn draw(&mut self, c: &Config, mode: Mode, clock: u64, dirty: bool,mon:&monitor::Monitor) {
         if dirty {
-            self.layout(c, mode)
+            self.layout(c, mode,mon)
         }
+        if !dirty&&mode.hidden{return}
         let changed = self.logo.paint(c, mode, clock, self.sprite.bytes());
         if !dirty && !changed {
             return;
@@ -222,7 +232,7 @@ impl Panel {
         let d = self.frame.dc;
         BitBlt(d, 0, 0, W, H, self.base.dc, 0, 0, SRCCOPY);
         let width = (c.width * 591 / 382).min(216);
-        GdiAlphaBlend(
+        if !mode.hidden{ GdiAlphaBlend(
             d,
             138 - width / 2,
             223 - width / 4,
@@ -234,7 +244,7 @@ impl Panel {
             self.sprite.w,
             self.sprite.h,
             blend(),
-        );
+        );}
         GdiFlush();
         self.frame.present(self.h, self.x, self.y);
         if dirty {
@@ -254,7 +264,9 @@ impl Panel {
                     }
                     self.drag = Some((x, y));
                     SetCapture(self.h);
-                } else if (78..246).contains(&y) && x >= 424 {
+                } else if (30..247).contains(&x)&&(307..397).contains(&y){self.page=((y-307)/30)as usize;}
+else if self.page!=0 {self.change(x,y,c);}
+else if (78..246).contains(&y) && x >= 424 {
                     self.slider = Some((y - 78) / 42);
                     SetCapture(self.h);
                 } else if x >= 288 && (263..391).contains(&y) {
@@ -326,4 +338,38 @@ impl Drop for Panel {
             DestroyWindow(self.h);
         }
     }
+}
+impl Panel{
+unsafe fn extra(&self,c:&Config,mon:&monitor::Monitor){
+let d=self.base.dc;let o=&c.awareness;
+let button=|x,w,title:&str|{block(d,x,422,w,35,0x332329,10);label(d,title,x,425,w,14,0x9082ff,DT_CENTER);};
+if self.page==3{
+for(i,k)in self.events.iter().enumerate(){let x=291+(i/12)as i32*191;let y=70+(i%12)as i32*28;block(d,x,y,184,26,0x252325,8);label(d,&k.replace('_'," "),x+9,y-1,132,14,TEXT,0);label(d,if o.on(k){"On"}else{"Off"},x+140,y-1,40,13,if o.on(k){0x9185ff}else{MUTED},DT_CENTER);}
+button(292,180,"Back to awareness");return}
+if self.page==4{
+for(i,name)in ["CPU","RAM","GPU engine","CPU temperature","GPU temperature","Battery","Wi-Fi profiles","Internet status","Media session","ASUS profile"].iter().enumerate(){
+let y=75+i as i32*33;
+let v=if i<6{mon.readings[i].map(|v|format!("{} {}",v,if i==3||i==4{"°C"}else{"%"}))}else if i<9&&mon.available[i-6]{Some("Available".to_string())}else{None};
+label(d,name,292,y,210,15,TEXT,0);label(d,v.as_deref().unwrap_or("Unavailable"),480,y,186,14,MUTED,DT_RIGHT);}
+button(292,180,"Back to awareness");return}
+let start=if self.page==1{0}else{10};
+for (row,&(k,_,_,max,_)) in ROWS.iter().skip(start).take(if start==0{10}else{11}).enumerate(){
+let y=74+31*row as i32;let v=o.get(k);
+let text=match k{"Personality"=>["Gamer","Sarcastic","Professional"][v as usize].into(),"Position"=>["Above left","Above right","Below left","Below right"][v as usize].into(),_ if max==1=>if v==1{"On".into()}else{"Off".into()},_=>v.to_string()};
+label(d,k,292,y,202,15,TEXT,0);
+block(d,500,y,166,27,0x282527,10);
+if max>1{label(d,"−",500,y,30,17,MUTED,DT_CENTER);label(d,"+",636,y,30,17,MUTED,DT_CENTER);}
+label(d,&text,530,y,106,14,if max==1&&v==0{MUTED}else{0x9891ff},DT_CENTER);
+}
+if self.page==1{button(292,180,"Individual events");button(484,182,"Sensor status")}else{button(292,374,"Test dialogue")}
+}
+fn change(&mut self,x:i32,y:i32,c:&mut Config){
+if !(291..667).contains(&x){return}
+if (422..457).contains(&y){match self.page{1=>self.page=if x<480{3}else{4},2=>self.test=true,_=>self.page=1}return}
+let o=&mut c.awareness;
+if self.page==3&&(70..406).contains(&y){let i=((y-70)/28+12*((x-291)/191))as usize;if let Some(k)=self.events.get(i){o.0.insert(k.clone(),1-o.get(k));}}
+if self.page<=2&&(74..415).contains(&y){
+let row=((y-74)/31)as usize;if self.page==1&&row>=10{return}
+let i=row+if self.page==2{10}else{0};if x>=500||ROWS[i].3==1{o.adjust(i,if x<583{-1}else{1})}}
+}
 }
