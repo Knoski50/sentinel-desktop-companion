@@ -1,24 +1,30 @@
-# Sentinel 0.2 release measurements
+# Sentinel 0.2.1 release measurements
 
 The packaged 64-bit Windows GNU release ran under Wine 10 on Debian Linux with Xvfb at 1280 × 800. The container allowed two logical CPUs. Each scenario used a new process with a 120 px emblem, normal monitoring and settings closed. After two seconds of warm-up, nine one-second Linux /proc samples measured mean resident memory and elapsed process CPU time divided by wall time and the two-CPU quota. The monitor-sized borderless popup had two additional seconds for detection. The dialogue case used --test-dialogue with Hold seconds set to 12 so the measurement covered a visible, steady bubble. It did not benchmark continuous typing.
 
-| Scenario | Mean RSS (MiB) | CPU (% of quota) |
-| --- | ---: | ---: |
-| Desktop | 23.59 | 1.55 |
-| Dialogue | 23.67 | 1.66 |
-| Fullscreen | 23.30 | 1.28 |
-| Hidden | 21.64 | 0.06 |
+| Scenario | Mean RSS (MiB) | CPU (% of quota) | 0.2 rerun CPU (%) |
+| --- | ---: | ---: | ---: |
+| Desktop | 22.93 | 0.83 | 0.72 |
+| Dialogue | 23.32 | 0.78 | 0.78 |
+| Borderless fixture | 23.34 | 0.50 | 0.61 |
+| Hidden | 21.71 | 0.00 | 0.06 |
+| Static | 23.02 | 0.00 | 0.06 |
+| Animated, monitoring off | 21.69 | 0.78 | 1.00 |
 
-The CPU target of 0.5% was missed during normal operation under Wine. Memory stayed below 40 MiB here. A separate initial test before suspending the fast timer during message holds measured 1.17% CPU on the desktop and 1.83% with dialogue visible. Test duration is short and baseline variation is large. These results cannot establish a native Windows performance improvement. The X server, Wine server, desktop compositor and GPU memory are excluded. No native Windows, discrete GPU or in-game frame-time measurements were available.
+Zero means no observable process CPU tick during this short sample. Original 0.2 results were 1.55%, 1.66%, 1.28% and 0.06% for the first four scenarios. Repeating the old build showed large variation. Desktop CPU rose relative to the fresh baseline and fullscreen CPU fell. Neither difference proves a sustained improvement. Both active scenarios exceed the requested CPU targets in Wine. No native Windows, PowerShell, hardware GPU or game frame-time measurements were available. RSS excludes Wine server, compositor and GPU costs and differs from Windows working set.
+
+## Investigation
+
+The static versus monitoring-off comparison isolated animation and presentation as the main recurring cost here. It did not separate GDI from Wine window updates. The renderer still uses the same GDI surfaces, frame limits, glow and sweep math. Sparse coverage omits empty pixels, caches glow colors per frame and skips unchanged cores. Existing surfaces and PDH buffers are reused. Zero glow stops the frame timer. Dialogue updates on its own timer or geometry changes and sleeps through holds. The tray bitmap is deselected before icon creation and released immediately. GDI resource lifetime still needs a long Windows soak test.
 
 ## Verification
 
-The 10 release tests passed both as host tests and as a Windows test executable under Wine. See windows-tests.txt. They cover the existing pixel and operating-mode tests, simulated Wi-Fi transitions, power and charger edges, cooldowns, priority, missing readings, sustained thresholds, typing and fade timing, corner placement, suppression and JSON compatibility. A live Wine session opened both pages, persisted a 95% opacity change, displayed a test bubble and reported a visible, click-through overlay during the borderless fixture. The diagnostic text in wine-measurements.txt includes the emulated OS version. The hidden overlay's unshown 1 × 1 window is not a rendered logo.
+All 14 release tests passed on the host and as a Windows binary under Wine. See windows-tests.txt. A separate Wine run opened Diagnostics, enabled logging, ran a CPU preview and observed its SIM line, decision and log entry. The borderless fixture observed a visible click-through overlay. See wine-measurements.txt. The user reported network dialogue working on Windows 0.2. Charger transitions are covered by logic tests only. Use [the hardware checklist](windows-checklist.md).
 
 ## Limits and native checks
 
 - No actual network, charger, power profile, USB, standby or temperature transitions were induced. Verify those on Windows. Network status uses Windows connection profiles, so VPNs, captive portals, several adapters and permission restrictions can affect the result. Wi-Fi profile names may differ from SSIDs. Very short transitions can be intentionally missed.
-- The GPU percentage is the busiest individual PDH engine instance, not aggregate board usage. Some hardware lacks readable temperature data. The sensor page labels missing readings unavailable. Vendor-specific ASUS modes are unavailable. Windows power overlay labels are independent of ASUS firmware profiles.
+- The GPU percentage is the busiest PDH engine after summing process instances by adapter LUID, physical adapter and engine index. Counter driver support and instance naming vary. Temperature is for the display DC adapter, which may differ from the busiest GPU. Some hardware lacks readable temperature data. The sensor page labels missing readings unavailable. No reliable documented profile reader was identified for Armoury Crate. Silent, Performance and Turbo remain unavailable. No EC access, driver installation or inferred vendor labels are used. Windows power overlay labels are independent of ASUS firmware profiles.
 - Media detection uses Windows' current media session, including video. Some players do not publish one. Sleep notifications may arrive too late to draw before suspension. USB interface events can represent several functions of one device.
-- Hidden mode stops overlay and dialogue rendering and drops optional sensor monitoring. Fullscreen and high RAM slow nonessential sampling to 30 seconds for metrics and 60 seconds for temperatures unless fullscreen alerts require normal sampling. The existing foreground check runs every 500 ms. Borderless detection is heuristic. Exclusive fullscreen can cover the logo. Check real games, Windows startup, mixed-DPI movement, tray behavior, battery-only operation and focus restoration on Windows 10 and 11.
+- Hidden mode stops overlay and dialogue rendering and drops optional sensor monitoring. Default fullscreen pauses optional queries, discards stale worker responses and starts new baselines on return. Warnings-only keeps battery, RAM and thermal checks. Opting into all fullscreen dialogue enables regular sampling. High RAM slows desktop metrics to 30 seconds and temperatures to 60 seconds. Foreground checks run every 500 ms or five seconds when hidden via tray. RAM protection checks every five seconds. Borderless detection is heuristic. Exclusive fullscreen can cover the logo. Check real games, Windows startup, mixed-DPI movement, tray behavior, battery-only operation and focus restoration on Windows 10 and 11.
 - The GDI settings panel is a fixed physical size. The bubble scales from the emblem monitor DPI when opened. The binary is unsigned. No administrator privileges are required.

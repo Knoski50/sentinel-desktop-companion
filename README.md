@@ -1,4 +1,4 @@
-# Sentinel • Phase 2 • System awareness and dialogue
+# Sentinel 0.2.1 • System awareness and dialogue
 
 A stationary notification-area companion for x64 Windows 10 and 11. Runs offline as one unsigned executable. No installer, admin privileges, account or additional runtime required.
 
@@ -20,9 +20,17 @@ Open **System Awareness** to adjust thresholds and sampling, open the event chec
 
 Open **Dialogue** to select Gamer, Sarcastic or Professional, adjust position, opacity, text, timing and suppression, or send a local test message. See the [dialogue guide](docs/dialogue.md) for presets, event names and customization. All settings from Phase 1 are retained. Existing files without an awareness object load with defaults. Turn off Monitoring to stop the new sensor queries or Dialogue to keep readings while muting speech.
 
-The Win32 message thread handles USB device-interface and power notifications. One worker requests WinRT connectivity profiles and media status, including network change notifications. Internet availability comes from Windows, without application network probes. Connected profile names can appear on screen. No telemetry or activity log is stored. The application reads system idle time without capturing keys. It never requests track metadata.
+The Win32 message thread handles USB device-interface and power notifications. One worker requests WinRT connectivity profiles and media status, including network change notifications. Internet availability comes from Windows, without application network probes. Connected profile names can appear on screen. No telemetry is sent. Optional diagnostic logging defaults off. The application reads system idle time without capturing keys. It never requests track metadata.
 
 The main monitor uses GlobalMemoryStatusEx, GetSystemTimes, PDH engine counters, GetSystemPowerStatus, power plan APIs and local time. Windows power overlay names are distinct from manufacturer performance profiles. ASUS Silent, Performance and Turbo are unavailable without a reliable vendor provider. GPU temperature uses read-only WDDM data when exposed by the display adapter. CPU temperature requires an existing compatible Core Temp shared-memory reading in absolute Celsius on a single socket. Nothing is installed.
+
+## Reliability and diagnostics
+
+Open System Awareness → Sensor status → Diagnostics for live timers, registration, AC source, Windows state, most recent event batch, selection or suppression reason and the last bubble successfully rendered. Sensor age is measured since the last valid reading. “Last” indicates a historical value with no current reading. Unavailable can also mean paused or warming up. A zero logo timer means static or hidden. The network verification note refers to the project owner's report on 0.2, not an automatic test on this machine.
+
+Simulate event offers all 24 manual previews. Each uses sample text and bypasses automatic filters except hidden and fullscreen restrictions. Simulations leave real event history untouched. Event log writes uptime milliseconds, keys and decisions locally to `%LOCALAPPDATA%\Sentinel\events.log`. At 64 KiB it starts over. No network names or rendered messages are logged. Long simultaneous decisions may be clipped in the panel. Enable logging before reproducing those cases.
+
+See the [Windows verification checklist](docs/windows-checklist.md), [PowerShell sampler](tools/Measure-Sentinel.ps1) and [measurements](docs/performance.md).
 
 ## Build
 

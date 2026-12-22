@@ -1,0 +1,30 @@
+# Windows 10 and 11 verification sheet
+
+Record version, commit, OS build, laptop model, CPU and logical count, GPU and driver, display layout and scale, battery level, firmware profile, power plan and settings. Record actual state, event, decision, displayed text and pass, fail or unavailable for each row. Run as a standard user. Back up emblem.json with Sentinel closed. Restore preferences after testing.
+
+Open System Awareness → Sensor status → Diagnostics. Registration confirms a Windows subscription only. SIM previews exercise the database and bubble without changing cooldowns or hardware state. Enable Event log temporarily for rapid transitions. Inspect %LOCALAPPDATA%\Sentinel\events.log for uptime milliseconds, event and decision. Disable logging when finished. Wait out cooldowns between unrelated tests.
+
+- [ ] Start once on battery and once on AC. Check the silent initial state against the Windows battery indicator. Unplug, wait ten seconds, reconnect, repeat during unrelated dialogue and within 45 seconds. Expect one unplug and one plug per stable cycle. Record notification versus poll promptly. Check a brief cable bounce and an always-powered desktop. Check that disabling each event, Monitoring or Dialogue prevents speech.
+- [ ] On battery, raise the low threshold above current charge if safe. Verify a falling crossing, recovery and AC cancellation. Compare percentages. Never deep-discharge to test.
+- [ ] Toggle Wi-Fi, roam between two networks and test a connected network without internet. Check Ethernet separately. Verify separate Wi-Fi and internet decisions.
+- [ ] Insert and safely remove a USB peripheral. Check for composite device duplicates and cooldowns.
+- [ ] Switch Windows power plan, energy saver and power mode individually. Compare against Windows Settings. Change Armoury Crate separately. Never infer a vendor profile from a Windows change.
+- [ ] Play and pause in a Windows media-session player, allowing two minutes between repeats. Leave input idle past the chosen delay and resume. Check morning/night at local 07 and 23.
+- [ ] Sleep and wake on both power sources. Verify resume, no delayed sleep message, resumed sampling and click-through. A pre-suspend bubble may be invisible.
+- [ ] Compare CPU, RAM and busiest GPU engine to Task Manager across several intervals. Check temperatures against a trusted existing readout on the same adapter. Record unavailable providers. Avoid deliberate overheating.
+- [ ] Check desktop, animated wallpaper, maximized browser, borderless game and alt-tab on each monitor. Check animated, static and hidden fullscreen settings, mouse access and restoration. Trigger changes during play and confirm no replay. Repeat with warnings enabled. Observe normal recovery after RAM falls below 75%.
+- [ ] Check existing preferences after upgrade and restart. Reopen settings repeatedly and observe GDI Objects and Handles in Task Manager for sustained growth.
+
+## Native benchmark
+
+From the project root with exactly one Sentinel.exe running, use Windows PowerShell.
+
+```powershell
+.\tools\Measure-Sentinel.ps1 -Scenario Desktop
+.\tools\Measure-Sentinel.ps1 -Scenario Dialogue -DurationSeconds 8 -IntervalSeconds 1
+.\tools\Measure-Sentinel.ps1 -Scenario Borderless
+.\tools\Measure-Sentinel.ps1 -Scenario Static
+.\tools\Measure-Sentinel.ps1 -Scenario Hidden
+```
+
+Each label describes a manually prepared scenario. The script waits five seconds for switching focus and measures for 120 seconds by default. Set a 12-second hold and trigger Test dialogue near the end of the countdown for the short test. Close settings. For Borderless keep the game foreground throughout. For Static turn off Animation on the desktop. For Hidden restore animation and hide via tray. Use the same game scene with Sentinel running and exited to compare frame-time percentiles separately. Repeat at least three times. Preserve CSV files and report run-to-run variation. The script normalizes process CPU seconds by elapsed time and total logical processors. Working set includes shared resident pages. Other processes, compositor cost and GPU time are excluded.
