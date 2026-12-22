@@ -1,3 +1,5 @@
+> Historical notes. The models, artwork and rendered clips were removed. The scripts require the original input assets.
+
 # Miyabi rig review
 
 Original model by **mghazytap**, CC Attribution per supplied description. See README.md for license status. Modifications include projected artwork, shader changes, a weighted skeleton and four test motions. The original GLB and approved static scene remain intact.

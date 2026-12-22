@@ -1,8 +1,9 @@
+> Historical notes. The models, artwork and rendered clips were removed. The scripts require the original input assets.
+
 # Hoshimi Miyabi Chibi • appearance review
 
 Original model by **mghazytap**. Creative Commons Attribution (CC BY) per the supplied description. The ZIP contained only the GLB. It did not identify a license version or source URL. Verify those details before redistribution. The model in source/model.glb is unchanged.
 
-![Transparent Blender render](preview.png)
 
 The editable Blender 4.3.2 scene adds a front-projected palette, facial details, toon materials, soft area lighting and an orthographic camera. The floating figure uses an inferred cyan palette. No rig or animation has been added. The painted details are for the front camera and need further work for side views and deformation.
 
