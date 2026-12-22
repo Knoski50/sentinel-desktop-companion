@@ -322,7 +322,7 @@ pub unsafe fn run() {
                 if p.handle(&m, &mut c) {
                     panel = None
                 }
-                dirty = true;
+                dirty = m.message != WM_MOUSEMOVE || m.wParam & 1 != 0;
                 continue;
             }
         }
