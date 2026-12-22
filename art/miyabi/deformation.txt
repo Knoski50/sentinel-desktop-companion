@@ -1,0 +1,15 @@
+25 0.032811165 0.0
+64 0.07147027 0.0
+99 0.11630542 0.0
+120 0.0 0.0
+Sword 32902 0.010000005
+Spirit 40194 0.01000002
+Arm.L 20410 0.010000005
+Arm.R 31872 0.00999999
+Leg.L 10468 0.009999998
+Leg.R 9771 0.01000002
+Ear.R 12562 0.00999999
+Blender 4.3.2
+Read blend: "/workspace/sentinel-desktop-companion/art/miyabi/Rig.blend"
+
+Blender quit
