@@ -109,7 +109,7 @@ impl Emblem {
         let pulse = (1. - (phase * std::f64::consts::TAU).cos()) * 0.5;
         let strength = (c.glow as f64 * (0.33 + 0.67 * pulse) * 2.55).round() as u32;
         let t = phase % 3.;
-        let center = if !mode.full && !mode.high && t > 2.68 {
+        let center = if c.glow > 0 && !mode.full && !mode.high && t > 2.68 {
             ((t - 2.68) * 4.2 * self.w as f64) as i32
         } else {
             -1000

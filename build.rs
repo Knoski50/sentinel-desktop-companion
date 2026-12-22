@@ -28,6 +28,27 @@ fn main() {
             masks.push((glow * 255. / 9.).round() as u8)
         }
     }
+    // Approximate a Gaussian halo once, with three separable box passes.
+    let mut blur: Vec<f32> = masks.chunks_exact(2).map(|p| p[0] as f32).collect();
+    for _ in 0..3 {
+        for stride in [1, 591] {
+            let input = blur.clone();
+            for (i, val) in blur.iter_mut().enumerate() {
+                let coord = if stride == 1 { i % 591 } else { i / 591 };
+                let end = if stride == 1 { 590 } else { 294 };
+                *val = (coord.saturating_sub(16)..=(coord + 16).min(end))
+                    .map(|k| input[i - coord * stride + k * stride])
+                    .sum::<f32>()
+                    / 33.;
+            }
+        }
+    }
+    for (i, p) in masks.chunks_exact_mut(2).enumerate() {
+        let fade = (i / 591).min(294 - i / 591).min(12) as f32 / 12.;
+        p[1] = ((p[1] as f32 * 1.25 + blur[i] * 0.98) * fade)
+            .round()
+            .min((255 - p[0]) as f32) as u8;
+    }
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("mask"),
         masks,
