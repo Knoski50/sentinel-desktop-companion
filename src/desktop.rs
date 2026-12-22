@@ -123,7 +123,10 @@ unsafe fn fullscreen() -> bool {
 const BASE: u32 = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
-        WM_DEVICECHANGE|WM_POWERBROADCAST=>{PostMessageW(h,WM_APP+5,m as _,w as _);1}
+        WM_DEVICECHANGE | WM_POWERBROADCAST => {
+            PostMessageW(h, WM_APP + 5, m as _, w as _);
+            1
+        }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
         WM_APP | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_CLOSE => {
             PostMessageW(h, WM_APP + 1, m as usize, l);
@@ -225,11 +228,12 @@ pub unsafe fn run() {
     let mut drag = None;
     let mut dirty = true;
     let mut mode = Mode::default();
-let usb=monitor::Monitor::register(h);
-let mut monitor=monitor::Monitor::default();
-let mut engine=Engine::new(GetTickCount64());
-let mut bubble:Option<bubble::Bubble>=None;
-let mut test=std::env::args().any(|a|a=="--test-dialogue");
+    let usb = monitor::Monitor::register(h);
+    let power_sub = monitor::subscriptions(h);
+    let mut monitor = monitor::Monitor::default();
+    let mut engine = Engine::new(GetTickCount64());
+    let mut bubble: Option<bubble::Bubble> = None;
+    let mut test = std::env::args().any(|a| a == "--test-dialogue");
     let mut ram = 0;
     let mut next = 0;
     let mut full = fullscreen();
@@ -258,15 +262,38 @@ let mut test=std::env::args().any(|a|a=="--test-dialogue");
         let old = mode;
         mode.update(&c, ram, full);
         dirty |= old != mode;
-let o=&c.awareness;
-if old.full!=mode.full||old.high!=mode.high {monitor.reset(now,&mut engine);}
-monitor.poll(h,&mut engine,o,mode,now,ram);
-let message=engine.choose(o,mode,now);
-let message=if std::mem::take(&mut test)&&!mode.hidden&&!mode.full{Some(("test",["Ready up. All systems in position!","Yes, the bubble works. Impressive.","Dialogue test successful."][o.get("Personality")as usize].to_owned()))}else{message};
-if let Some((k,line))=message{bubble.take();bubble=Some(bubble::Bubble::new(h,k,line,o,now));}
-if let Some(b)=&mut bubble{
-if mode.hidden||b.key=="test"&&mode.full||b.key!="test"&&!allowed(o,mode,b.key)||!b.update(&c,now){bubble=None}
-}
+        let o = &c.awareness;
+        if old.full != mode.full || old.high != mode.high {
+            monitor.reset(&mut engine);
+        }
+        monitor.poll(h, &mut engine, o, mode, now, ram);
+        let message = engine.choose(o, mode, now);
+        let message = if std::mem::take(&mut test) && !mode.hidden && !mode.full {
+            Some((
+                "test",
+                [
+                    "Ready up. All systems in position!",
+                    "Yes, the bubble works. Impressive.",
+                    "Dialogue test successful.",
+                ][o.get("Personality") as usize]
+                    .to_owned(),
+            ))
+        } else {
+            message
+        };
+        if let Some((k, line)) = message {
+            bubble.take();
+            bubble = Some(bubble::Bubble::new(h, k, line, o, now));
+        }
+        if let Some(b) = &mut bubble {
+            if mode.hidden
+                || b.key == "test" && mode.full
+                || b.key != "test" && !allowed(o, mode, b.key)
+                || !b.update(&c, now)
+            {
+                bubble = None
+            }
+        }
 
         if mode.interval > 0 {
             clock += now - prev
@@ -322,22 +349,34 @@ if mode.hidden||b.key=="test"&&mode.full||b.key!="test"&&!allowed(o,mode,b.key)|
             }
         }
         if let Some(p) = &mut panel {
-            p.draw(&c, mode, clock, dirty||monitor.changed&&p.page==4,&monitor);
+            p.draw(
+                &c,
+                mode,
+                clock,
+                dirty || monitor.changed && p.page == 4,
+                &monitor,
+            );
         }
         dirty = false;
         if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
             break;
         }
         let pt = m.pt;
-if m.hwnd==h {monitor.notice(&m,GetTickCount64(),&mut engine);}
-if m.message>=WM_APP+3&&m.message<=WM_APP+5{continue}
+        if m.hwnd == h {
+            monitor.notice(&m, GetTickCount64(), &mut engine);
+        }
+        if m.message >= WM_APP + 3 && m.message <= WM_APP + 5 {
+            continue;
+        }
         if m.message == restart {
             Shell_NotifyIconW(NIM_ADD, &tray);
             continue;
         }
         if let Some(p) = &mut panel {
             if m.hwnd == p.h {
-                let close=p.handle(&m,&mut c); test|=std::mem::take(&mut p.test); if close {
+                let close = p.handle(&m, &mut c);
+                test |= std::mem::take(&mut p.test);
+                if close {
                     panel = None
                 }
                 dirty = m.message != WM_MOUSEMOVE || m.wParam & 1 != 0;
@@ -451,7 +490,10 @@ if m.message>=WM_APP+3&&m.message<=WM_APP+5{continue}
         }
     }
     save(&c);
-    drop(bubble);UnregisterDeviceNotification(usb);drop(panel);
+    drop(power_sub);
+    drop(bubble);
+    UnregisterDeviceNotification(usb);
+    drop(panel);
     Shell_NotifyIconW(NIM_DELETE, &tray);
     DestroyIcon(ico);
     DestroyWindow(h);
@@ -459,4 +501,6 @@ if m.message>=WM_APP+3&&m.message<=WM_APP+5{continue}
 }
 mod panel;
 use panel::Panel;
-mod monitor;mod bubble;use sentinel::dialogue::*;
+mod bubble;
+mod monitor;
+use sentinel::dialogue::*;

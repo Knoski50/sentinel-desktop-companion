@@ -282,4 +282,58 @@ mod tests {
         assert_eq!(d.width, 150)
     }
 }
-impl Engine{pub fn baseline(&mut self){self.states.clear();self.counts.clear();self.events.clear()}}
+impl Engine {
+    pub fn baseline(&mut self) {
+        self.states.clear();
+        self.counts.clear();
+        self.events.clear()
+    }
+}
+#[cfg(test)]
+mod regression {
+    use super::*;
+    #[test]
+    fn urgent_overrides_chatter() {
+        let mut e = Engine::new(41);
+        let mut o = Options::default();
+        let mut m = Mode::default();
+        e.events.push(("music", String::new()));
+        assert!(e.choose(&o, m, 1).is_some());
+        e.events.push(("low", "12%".into()));
+        assert!(e.choose(&o, m, 2).unwrap().1.contains("12%"));
+        m.full = true;
+        assert!(!allowed(&o, m, "low"));
+        o.0.insert("Fullscreen warnings".into(), 1);
+        assert!(allowed(&o, m, "low") && !allowed(&o, m, "wifi_on"));
+        m.high = true;
+        assert!(!allowed(&o, m, "low"));
+        m.high = false;
+        m.hidden = true;
+        assert!(!allowed(&o, m, "low"));
+    }
+    #[test]
+    fn no_repeat_or_stale() {
+        let mut e = Engine::new(80);
+        let o = Options::default();
+        let m = Mode::default();
+        let mut last = String::new();
+        for i in 1..20 {
+            e.events.push(("usb_in", String::new()));
+            let v = e.choose(&o, m, i * 50000).unwrap().1;
+            assert_ne!(last, v);
+            last = v;
+            e.events.push(("usb_in", String::new()));
+            assert!(e.choose(&o, m, i * 50000 + 16000).is_none());
+        }
+        e.events.push(("wake", String::new()));
+        e.baseline();
+        assert!(e.events.is_empty());
+    }
+    #[test]
+    fn disabled_typing() {
+        let mut o = Options::default();
+        o.0.insert("Typewriter".into(), 0);
+        assert_eq!(animation(180, 30, &o), Some((30, 255, 0)));
+        assert!(animation(4430, 30, &o).is_none())
+    }
+}

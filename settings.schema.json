@@ -1,18 +1,351 @@
 {
-  "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "title":"Sentinel emblem preferences",
-  "type":"object",
-  "properties":{
-    "pos":{"type":["array","null"],"items":{"type":"integer","minimum":-1000000,"maximum":1000000},"minItems":2,"maxItems":2,"default":null},
-    "width":{"type":"integer","minimum":50,"maximum":300,"default":120},
-    "brightness":{"type":"integer","minimum":10,"maximum":100,"default":100},
-    "glow":{"type":"integer","minimum":0,"maximum":100,"default":85},
-    "speed":{"type":"integer","minimum":25,"maximum":200,"default":100},
-    "animate":{"type":"boolean","default":true},
-    "top":{"type":"boolean","default":true},
-    "pass":{"type":"boolean","default":false},
-    "fullscreen":{"type":"integer","enum":[0,1,2],"description":"0 animated, 1 static, 2 hidden","default":0},
-    "startup":{"type":"boolean","default":false},
-    "visible":{"type":"boolean","default":true}
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sentinel emblem preferences",
+  "type": "object",
+  "properties": {
+    "pos": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "minimum": -1000000,
+        "maximum": 1000000
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "default": null
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 300,
+      "default": 120
+    },
+    "brightness": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 100,
+      "default": 100
+    },
+    "glow": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 85
+    },
+    "speed": {
+      "type": "integer",
+      "minimum": 25,
+      "maximum": 200,
+      "default": 100
+    },
+    "animate": {
+      "type": "boolean",
+      "default": true
+    },
+    "top": {
+      "type": "boolean",
+      "default": true
+    },
+    "pass": {
+      "type": "boolean",
+      "default": false
+    },
+    "fullscreen": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "description": "0 animated, 1 static, 2 hidden",
+      "default": 0
+    },
+    "startup": {
+      "type": "boolean",
+      "default": false
+    },
+    "visible": {
+      "type": "boolean",
+      "default": true
+    },
+    "awareness": {
+      "type": "object",
+      "properties": {
+        "Monitoring": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "CPU %": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100,
+          "default": 90
+        },
+        "RAM %": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100,
+          "default": 78
+        },
+        "GPU %": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100,
+          "default": 95
+        },
+        "CPU °C": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 110,
+          "default": 90
+        },
+        "GPU °C": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 110,
+          "default": 85
+        },
+        "Battery %": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50,
+          "default": 20
+        },
+        "Idle minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 5
+        },
+        "Sample seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 30,
+          "default": 5
+        },
+        "Sensor seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 60,
+          "default": 10
+        },
+        "Dialogue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "Position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 0
+        },
+        "Opacity %": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100,
+          "default": 90
+        },
+        "Font size": {
+          "type": "integer",
+          "minimum": 12,
+          "maximum": 24,
+          "default": 16
+        },
+        "Hold seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "default": 4
+        },
+        "Typing ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 80,
+          "default": 25
+        },
+        "Typewriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "Quiet seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 120,
+          "default": 15
+        },
+        "Personality": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0
+        },
+        "Fullscreen dialogue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "Fullscreen warnings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "wifi_on": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "wifi_off": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "wifi_change": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "online": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "offline": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "plan": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "plug": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "unplug": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "low": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "cpu": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "gpu": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "ram": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "cpu_hot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "gpu_hot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "usb_in": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "usb_out": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "idle": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "music": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "pause": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "sleep": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "wake": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "night": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "morning": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        }
+      },
+      "additionalProperties": false
+    }
   }
 }
