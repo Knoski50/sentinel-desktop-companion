@@ -94,14 +94,14 @@ impl Drop for Surface {
 }
 unsafe fn fullscreen() -> bool {
     let h = GetForegroundWindow();
-    if h.is_null() || h == GetDesktopWindow() || h == GetShellWindow() || IsIconic(h) != 0 {
+    if h.is_null() || !GetParent(h).is_null() && GetWindowLongW(h,GWL_STYLE) as u32 & WS_CHILD!=0 || IsWindowVisible(h)==0 || h == GetDesktopWindow() || h == GetShellWindow() || IsIconic(h) != 0 {
         return false;
     }
     let mut name = [0; 80];
     let n = GetClassNameW(h, name.as_mut_ptr(), 80);
     if matches!(
         String::from_utf16_lossy(&name[..n as usize]).as_str(),
-        "WorkerW" | "Progman" | "Shell_TrayWnd" | "SentinelEmblem"
+        "WorkerW" | "Progman" | "SHELLDLL_DefView" | "Shell_SecondaryTrayWnd" | "WallpaperUI" | "LivelyWallpaper" | "Shell_TrayWnd" | "SentinelEmblem"
     ) {
         return false;
     }
@@ -113,16 +113,29 @@ unsafe fn fullscreen() -> bool {
     {
         return false;
     }
+    let mut client:RECT=zeroed();
+    if GetClientRect(h,&mut client)==0{return false}
     let a = m.rcMonitor;
+    if client.right<a.right-a.left || client.bottom<a.bottom-a.top{return false}
     r.left <= a.left
         && r.right >= a.right
         && r.top <= a.top
         && r.bottom >= a.bottom
-        && (IsZoomed(h) == 0 || GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION)
+        && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION
 }
 const BASE: u32 = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
+        WM_POWERBROADCAST if w as u32==PBT_POWERSETTINGCHANGE && l!=0=>{
+            // lParam expires when this callback returns. Copy only the validated DWORD.
+            let setting=l as *const windows_sys::Win32::System::Power::POWERBROADCAST_SETTING;
+            let id=std::ptr::addr_of!((*setting).PowerSetting).read_unaligned();
+            if id.data1==0x5d3e9a59 && id.data2==0xe9d5 && id.data3==0x4b00 && id.data4==[0xa6,0xbd,0xff,0x34,0xff,0x51,0x65,0x48] && std::ptr::addr_of!((*setting).DataLength).read_unaligned()==4{
+              let source=std::ptr::addr_of!((*setting).Data).cast::<u32>().read_unaligned();
+              PostMessageW(h,WM_APP+6,source as usize,0);
+            }else{PostMessageW(h,WM_APP+5,m as _,w as _);}
+            1
+        }
         WM_DEVICECHANGE | WM_POWERBROADCAST => {
             PostMessageW(h, WM_APP + 5, m as _, w as _);
             1
@@ -229,8 +242,8 @@ pub unsafe fn run() {
     let mut dirty = true;
     let mut mode = Mode::default();
     let usb = monitor::Monitor::register(h);
-    let power_sub = monitor::subscriptions(h);
-    let mut monitor = monitor::Monitor::default();
+    let (power_sub,ac_registered) = monitor::subscriptions(h);
+    let mut monitor = monitor::Monitor::default();monitor.ac_registered=ac_registered;monitor.usb_registered=!usb.is_null();
     let mut engine = Engine::new(GetTickCount64());
     let mut bubble: Option<bubble::Bubble> = None;
     let mut test = std::env::args().any(|a| a == "--test-dialogue");
@@ -365,7 +378,7 @@ pub unsafe fn run() {
         if m.hwnd == h {
             monitor.notice(&m, GetTickCount64(), &mut engine);
         }
-        if m.message >= WM_APP + 3 && m.message <= WM_APP + 5 {
+        if m.message >= WM_APP + 3 && m.message <= WM_APP + 6 {
             continue;
         }
         if m.message == restart {

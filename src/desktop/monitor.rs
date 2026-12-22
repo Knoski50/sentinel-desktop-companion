@@ -78,6 +78,7 @@ struct Gpu {
     query: isize,
     counter: isize,
     tried: bool,
+    buf:Vec<u64>,
 }
 impl Gpu {
     unsafe fn sample(&mut self) -> Option<i32> {
@@ -106,17 +107,26 @@ impl Gpu {
         if size == 0 || size > 2097152 {
             return None;
         }
-        let mut buf = vec![0u64; size.div_ceil(8) as usize];
-        let p = buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        self.buf.resize(size.div_ceil(8) as usize,0);
+        let p = self.buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
         if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, p) != 0
         {
             return None;
         }
-        std::slice::from_raw_parts(p, count as usize)
-            .iter()
-            .filter(|i| i.FmtValue.CStatus <= 1)
-            .map(|i| i.FmtValue.Anonymous.doubleValue.round() as i32)
-            .max()
+        // Sum per-process instances sharing the adapter LUID and physical engine.
+        let mut totals=std::collections::BTreeMap::new();
+        for item in std::slice::from_raw_parts(p,count as usize){
+          if item.FmtValue.CStatus>1||item.szName.is_null(){continue}
+          let val=item.FmtValue.Anonymous.doubleValue;
+          if !val.is_finite()||val<0.{continue}
+          let mut len=0;while len<512 && *item.szName.add(len)!=0{len+=1}
+          let name=String::from_utf16_lossy(std::slice::from_raw_parts(item.szName,len));
+          if let Some((_,suffix))=name.split_once("_luid_"){
+            let engine=suffix.split("_engtype_").next()?;
+            if engine.contains("_eng_"){*totals.entry(engine.to_owned()).or_insert(0.)+=val}
+          }
+        }
+        totals.into_values().reduce(f64::max).map(|v|v.round().min(100.)as i32)
     }
 }
 impl Drop for Gpu {
@@ -193,7 +203,7 @@ unsafe fn cpu_temp() -> Option<i32> {
         .reduce(f32::max)
         .map(|n| n.round() as i32)
 }
-unsafe fn power(e: &mut Engine, o: &Options) -> Option<i32> {
+unsafe fn power(e: &mut Engine, o: &Options,now:u64) -> Option<i32> {
     let mut plan = null_mut();
     if PowerGetActiveScheme(null_mut(), &mut plan) == 0 && !plan.is_null() {
         let mut name = [0u16; 128];
@@ -237,17 +247,7 @@ unsafe fn power(e: &mut Engine, o: &Options) -> Option<i32> {
     if GetSystemPowerStatus(&mut p) == 0 {
         return None;
     }
-    if p.ACLineStatus < 2 {
-        e.edge(
-            "ac",
-            p.ACLineStatus.to_string(),
-            if p.ACLineStatus == 1 {
-                "plug"
-            } else {
-                "unplug"
-            },
-        )
-    }
+    e.power_sample(Some(p.ACLineStatus),now);
     e.edge(
         "saving",
         p.SystemStatusFlag.to_string(),
@@ -268,6 +268,8 @@ unsafe fn power(e: &mut Engine, o: &Options) -> Option<i32> {
 }
 #[derive(Default)]
 pub struct Monitor {
+    pub ac_registered:bool,pub usb_registered:bool,
+    pub success:[Option<(i32,u64)>;6],
     worker: Option<Worker>,
     epoch: u64,
     prev: Option<(u64, u64)>,
@@ -295,6 +297,7 @@ impl Monitor {
         )
     }
     pub fn notice(&mut self, m: &MSG, now: u64, e: &mut Engine) {
+        if m.message==WM_APP+6{e.ac.notify(m.wParam as u32,now);return}
         if m.message == WM_APP + 4 {
             self.network = now + 1500;
             self.epoch += 1
@@ -309,7 +312,7 @@ impl Monitor {
                 _ => {}
             },
             WM_POWERBROADCAST => {
-                self.power_due = now + 1500;
+                self.power_due = self.power_due.min(now + 600);
                 match m.lParam as u32 {
                     PBT_APMSUSPEND => e.events.push(("sleep", String::new())),
                     PBT_APMRESUMEAUTOMATIC => {
@@ -334,10 +337,13 @@ impl Monitor {
         self.changed = false;
         if !o.on("Monitoring") || m.hidden {
             if self.worker.is_some() {
-                *self = Self::default();
-                *e = Engine::new(now)
+                self.worker=None;self.gpu=Gpu::default();self.readings=[None;6];self.available=[false;3];self.reset(e);self.changed=true;
             }
             return;
+        }
+        e.power_sample(None,now);
+        if m.full && !o.on("Fullscreen dialogue") && !o.on("Fullscreen warnings"){
+            self.readings=[None;6];self.available=[false;3];return;
         }
         let worker = self.worker.get_or_insert_with(|| Worker::new(h as usize));
         let slow = m.high || m.full && !o.on("Fullscreen warnings") && !o.on("Fullscreen dialogue");
@@ -367,8 +373,8 @@ impl Monitor {
             self.changed = true;
         }
         if now >= self.power_due {
-            self.readings[5] = power(e, o);
-            self.power_due = now + interval;
+            self.readings[5] = power(e, o,now);
+            self.power_due = now + interval.min(5000);if let Some(v)=self.readings[5]{self.success[5]=Some((v,now))}
             self.changed = true;
         }
         if now >= self.next {
@@ -391,7 +397,7 @@ impl Monitor {
             self.readings[1] = Some(ram as i32);
             self.readings[2] = self.gpu.sample();
             for (i, k) in ["cpu", "ram", "gpu"].into_iter().enumerate() {
-                e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
+                if let Some(v)=self.readings[i]{self.success[i]=Some((v,now))} e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
             }
             let mut li = LASTINPUTINFO {
                 cbSize: size_of::<LASTINPUTINFO>() as _,
@@ -432,7 +438,7 @@ impl Monitor {
             self.readings[4] = gpu_temp();
             self.changed = true;
             for (i, k) in [(3, "cpu_hot"), (4, "gpu_hot")] {
-                e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), " °C")
+                if let Some(v)=self.readings[i]{self.success[i]=Some((v,now))} e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), " °C")
             }
         }
     }
@@ -450,7 +456,7 @@ impl Monitor {
     }
 }
 
-pub unsafe fn subscriptions(h: HWND) -> impl Drop {
+pub unsafe fn subscriptions(h: HWND) -> (impl Drop,bool) {
     struct Subscriptions(Vec<HPOWERNOTIFY>);
     impl Drop for Subscriptions {
         fn drop(&mut self) {
@@ -461,7 +467,7 @@ pub unsafe fn subscriptions(h: HWND) -> impl Drop {
             }
         }
     }
-    let mut items = Vec::new();
+    let mut items = Vec::new();let mut ac=false;
     for guid in [
         0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548,
         0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1,
@@ -469,8 +475,8 @@ pub unsafe fn subscriptions(h: HWND) -> impl Drop {
     ] {
         let p = RegisterPowerSettingNotification(h, &windows_sys::core::GUID::from_u128(guid), 0);
         if p != 0 {
-            items.push(p)
+            ac|=guid==0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548;items.push(p)
         }
     }
-    Subscriptions(items)
+    (Subscriptions(items),ac)
 }
