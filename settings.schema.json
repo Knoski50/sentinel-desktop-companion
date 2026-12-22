@@ -74,6 +74,7 @@
     "awareness": {
       "type": "object",
       "properties": {
+        "Logging": {"type":"integer","minimum":0,"maximum":1,"default":0},
         "Monitoring": {
           "type": "integer",
           "minimum": 0,

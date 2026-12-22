@@ -13,6 +13,18 @@ pub struct Bubble {
     owner: HWND,
 }
 impl Bubble {
+    pub fn timer(&self) -> &str {
+        if self.hold.is_some() {
+            "hold"
+        } else {
+            "25 ms"
+        }
+    }
+    pub fn displayed(&self) -> Option<&str> {
+        self.last
+            .filter(|k| k.1 > 0 && k.0 > 0)
+            .map(|_| self.text.as_str())
+    }
     pub unsafe fn new(owner: HWND, key: &'static str, text: String, o: &Options, now: u64) -> Self {
         let h = window("Sentinel dialogue");
         SetWindowLongW(h, GWL_EXSTYLE, (BASE | WS_EX_TRANSPARENT) as _);
@@ -183,7 +195,7 @@ impl Bubble {
         }
         let mut b = blend();
         b.SourceConstantAlpha = alpha;
-        UpdateLayeredWindow(
+        if UpdateLayeredWindow(
             self.h,
             null_mut(),
             &POINT { x: bx, y: by },
@@ -193,7 +205,10 @@ impl Bubble {
             0,
             &b,
             ULW_ALPHA,
-        );
+        ) == 0
+        {
+            return false;
+        }
         if self.last.is_none() {
             SetWindowPos(
                 self.h,

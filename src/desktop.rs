@@ -94,14 +94,28 @@ impl Drop for Surface {
 }
 unsafe fn fullscreen() -> bool {
     let h = GetForegroundWindow();
-    if h.is_null() || !GetParent(h).is_null() && GetWindowLongW(h,GWL_STYLE) as u32 & WS_CHILD!=0 || IsWindowVisible(h)==0 || h == GetDesktopWindow() || h == GetShellWindow() || IsIconic(h) != 0 {
+    if h.is_null()
+        || GetAncestor(h, GA_ROOT) != h
+        || GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) != 0
+        || IsWindowVisible(h) == 0
+        || h == GetDesktopWindow()
+        || h == GetShellWindow()
+        || IsIconic(h) != 0
+    {
         return false;
     }
     let mut name = [0; 80];
     let n = GetClassNameW(h, name.as_mut_ptr(), 80);
     if matches!(
         String::from_utf16_lossy(&name[..n as usize]).as_str(),
-        "WorkerW" | "Progman" | "SHELLDLL_DefView" | "Shell_SecondaryTrayWnd" | "WallpaperUI" | "LivelyWallpaper" | "Shell_TrayWnd" | "SentinelEmblem"
+        "WorkerW"
+            | "Progman"
+            | "SHELLDLL_DefView"
+            | "Shell_SecondaryTrayWnd"
+            | "WallpaperUI"
+            | "LivelyWallpaper"
+            | "Shell_TrayWnd"
+            | "SentinelEmblem"
     ) {
         return false;
     }
@@ -113,10 +127,14 @@ unsafe fn fullscreen() -> bool {
     {
         return false;
     }
-    let mut client:RECT=zeroed();
-    if GetClientRect(h,&mut client)==0{return false}
+    let mut client: RECT = zeroed();
+    if GetClientRect(h, &mut client) == 0 {
+        return false;
+    }
     let a = m.rcMonitor;
-    if client.right<a.right-a.left || client.bottom<a.bottom-a.top{return false}
+    if client.right < a.right - a.left || client.bottom < a.bottom - a.top {
+        return false;
+    }
     r.left <= a.left
         && r.right >= a.right
         && r.top <= a.top
@@ -126,14 +144,23 @@ unsafe fn fullscreen() -> bool {
 const BASE: u32 = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
-        WM_POWERBROADCAST if w as u32==PBT_POWERSETTINGCHANGE && l!=0=>{
+        WM_POWERBROADCAST if w as u32 == PBT_POWERSETTINGCHANGE && l != 0 => {
             // lParam expires when this callback returns. Copy only the validated DWORD.
-            let setting=l as *const windows_sys::Win32::System::Power::POWERBROADCAST_SETTING;
-            let id=std::ptr::addr_of!((*setting).PowerSetting).read_unaligned();
-            if id.data1==0x5d3e9a59 && id.data2==0xe9d5 && id.data3==0x4b00 && id.data4==[0xa6,0xbd,0xff,0x34,0xff,0x51,0x65,0x48] && std::ptr::addr_of!((*setting).DataLength).read_unaligned()==4{
-              let source=std::ptr::addr_of!((*setting).Data).cast::<u32>().read_unaligned();
-              PostMessageW(h,WM_APP+6,source as usize,0);
-            }else{PostMessageW(h,WM_APP+5,m as _,w as _);}
+            let setting = l as *const windows_sys::Win32::System::Power::POWERBROADCAST_SETTING;
+            let id = std::ptr::addr_of!((*setting).PowerSetting).read_unaligned();
+            if id.data1 == 0x5d3e9a59
+                && id.data2 == 0xe9d5
+                && id.data3 == 0x4b00
+                && id.data4 == [0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48]
+                && std::ptr::addr_of!((*setting).DataLength).read_unaligned() == 4
+            {
+                let source = std::ptr::addr_of!((*setting).Data)
+                    .cast::<u32>()
+                    .read_unaligned();
+                PostMessageW(h, WM_APP + 6, source as usize, 0);
+            } else {
+                PostMessageW(h, WM_APP + 5, m as _, w as _);
+            }
             1
         }
         WM_DEVICECHANGE | WM_POWERBROADCAST => {
@@ -216,6 +243,7 @@ pub unsafe fn run() {
     let mut bitmap = Surface::new(icon.w, icon.h);
     icon.paint(&Config::default(), Mode::default(), 0, bitmap.bytes());
     let mask = CreateBitmap(icon.w, icon.h, 1, 1, null());
+    SelectObject(bitmap.dc, bitmap.old);
     let ico = CreateIconIndirect(&ICONINFO {
         fIcon: 1,
         xHotspot: 0,
@@ -224,6 +252,8 @@ pub unsafe fn run() {
         hbmColor: bitmap.b,
     });
     DeleteObject(mask);
+    drop(bitmap);
+    drop(icon);
     let mut tray: NOTIFYICONDATAW = zeroed();
     tray.cbSize = size_of_val(&tray) as _;
     tray.hWnd = h;
@@ -242,8 +272,10 @@ pub unsafe fn run() {
     let mut dirty = true;
     let mut mode = Mode::default();
     let usb = monitor::Monitor::register(h);
-    let (power_sub,ac_registered) = monitor::subscriptions(h);
-    let mut monitor = monitor::Monitor::default();monitor.ac_registered=ac_registered;monitor.usb_registered=!usb.is_null();
+    let (power_sub, ac_registered) = monitor::subscriptions(h);
+    let mut monitor = monitor::Monitor::default();
+    monitor.ac_registered = ac_registered;
+    monitor.usb_registered = !usb.is_null();
     let mut engine = Engine::new(GetTickCount64());
     let mut bubble: Option<bubble::Bubble> = None;
     let mut test = std::env::args().any(|a| a == "--test-dialogue");
@@ -259,6 +291,8 @@ pub unsafe fn run() {
     if std::env::args().any(|a| a == "--settings") {
         panel = Some(Panel::open())
     }
+    let mut simulation: Option<String> = None;
+    let mut heartbeat = 500;
     let mut tick = 0;
     let mut clock = 0u64;
     let mut prev = GetTickCount64();
@@ -275,12 +309,38 @@ pub unsafe fn run() {
         let old = mode;
         mode.update(&c, ram, full);
         dirty |= old != mode;
+        let cadence = if !c.visible { 5000 } else { 500 };
+        if cadence != heartbeat {
+            heartbeat = cadence;
+            SetTimer(h, 1, cadence, None);
+        }
         let o = &c.awareness;
-        if old.full != mode.full || old.high != mode.high {
+        if old.full != mode.full || old.high != mode.high || old.hidden != mode.hidden {
             monitor.reset(&mut engine);
         }
         monitor.poll(h, &mut engine, o, mode, now, ram);
+        let serial = engine.serial;
         let message = engine.choose(o, mode, now);
+        let message = if let Some(key) = simulation.take() {
+            engine.simulate(&key, o, mode)
+        } else {
+            message
+        };
+        if serial != engine.serial && o.on("Logging") {
+            use std::io::Write;
+            let path = file().with_file_name("events.log");
+            let row = format!("{} {} {}\n", now, engine.last_event, engine.decision);
+            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+                if f.metadata()
+                    .map_or(true, |m| m.len() + row.len() as u64 > 65536)
+                {
+                    let _ = f.set_len(0);
+                }
+                if row.len() <= 65536 {
+                    let _ = f.write_all(row.as_bytes());
+                }
+            }
+        }
         let message = if std::mem::take(&mut test) && !mode.hidden && !mode.full {
             Some((
                 "test",
@@ -302,9 +362,14 @@ pub unsafe fn run() {
             if mode.hidden
                 || b.key == "test" && mode.full
                 || b.key != "test" && !allowed(o, mode, b.key)
-                || !b.update(&c, now)
+                || (dirty || m.message == WM_TIMER && m.wParam == 3 || m.message == WM_MOUSEMOVE)
+                    && !b.update(&c, now)
             {
                 bubble = None
+            } else if let Some(line) = b.displayed() {
+                if engine.last_line != line {
+                    engine.last_line = line.into()
+                }
             }
         }
 
@@ -354,7 +419,7 @@ pub unsafe fn run() {
         }
         if !mode.hidden && (dirty || m.message == WM_TIMER && m.wParam == 2) {
             let changed = logo.paint(&c, mode, clock, surface.bytes());
-            if changed || dirty {
+            if changed || old.hidden {
                 surface.present(h, x, y)
             }
             if dirty {
@@ -362,11 +427,93 @@ pub unsafe fn run() {
             }
         }
         if let Some(p) = &mut panel {
+            let refresh = dirty
+                || monitor.changed
+                || serial != engine.serial
+                || m.message == WM_TIMER && m.wParam == 1;
+            if p.page == 5 && refresh {
+                let reg = |ok| if ok { "registered" } else { "unavailable" };
+                let ac = match engine.ac.mains {
+                    Some(true) => "AC",
+                    Some(false) => "battery",
+                    None => "unknown",
+                };
+                let suspended = mode.hidden
+                    || !o.on("Monitoring")
+                    || mode.full
+                        && (mode.high
+                            || !o.on("Dialogue")
+                            || !o.on("Fullscreen dialogue") && !o.on("Fullscreen warnings"));
+                let polling = if suspended {
+                    "paused".into()
+                } else {
+                    format!(
+                        "{}s • heat {}s • AC 5s",
+                        if mode.high {
+                            30
+                        } else {
+                            o.get("Sample seconds")
+                        },
+                        if mode.high {
+                            60
+                        } else {
+                            o.get("Sensor seconds")
+                        }
+                    )
+                };
+                let state = |k| match engine.state(k) {
+                    "" => "disconnected",
+                    v => v,
+                };
+                p.diagnostics = vec![
+                    format!(
+                        "{}   •   Samples {polling}",
+                        if mode.hidden {
+                            "Hidden"
+                        } else if mode.full {
+                            "Gaming"
+                        } else if mode.high {
+                            "RAM saver"
+                        } else {
+                            "Desktop"
+                        }
+                    ),
+                    format!(
+                        "Timers (ms)   Mode {heartbeat}   Logo {tick}   Text {}",
+                        bubble.as_ref().map_or("off", |b| b.timer())
+                    ),
+                    format!(
+                        "Power {}   •   USB {}",
+                        reg(monitor.ac_registered),
+                        reg(monitor.usb_registered)
+                    ),
+                    format!(
+                        "Source {ac} {}   •   Windows {}",
+                        engine.ac.source,
+                        state("mode")
+                    ),
+                    format!("Plan {}", state("plan")),
+                    format!("Wi-Fi {}   •   Internet {}", state("wifi"), state("net")),
+                    format!("Playing {}   •   ASUS unavailable", state("media")),
+                    "Network verified by user • other hardware unverified".into(),
+                    format!("Event   {}", engine.last_event),
+                    format!(
+                        "Decision   {}",
+                        engine.decision.chars().take(49).collect::<String>()
+                    ),
+                    engine.decision.chars().skip(49).collect(),
+                    format!(
+                        "Shown   {}",
+                        engine.last_line.chars().take(48).collect::<String>()
+                    ),
+                    engine.last_line.chars().skip(48).collect(),
+                ];
+            }
             p.draw(
                 &c,
                 mode,
                 clock,
-                dirty || monitor.changed && p.page == 4,
+                dirty || refresh && matches!(p.page, 4 | 5),
                 &monitor,
             );
         }
@@ -375,7 +522,7 @@ pub unsafe fn run() {
             break;
         }
         let pt = m.pt;
-        if m.hwnd == h {
+        if m.hwnd == h && c.awareness.on("Monitoring") && !mode.hidden {
             monitor.notice(&m, GetTickCount64(), &mut engine);
         }
         if m.message >= WM_APP + 3 && m.message <= WM_APP + 6 {
@@ -389,6 +536,7 @@ pub unsafe fn run() {
             if m.hwnd == p.h {
                 let close = p.handle(&m, &mut c);
                 test |= std::mem::take(&mut p.test);
+                simulation = p.simulate.take();
                 if close {
                     panel = None
                 }

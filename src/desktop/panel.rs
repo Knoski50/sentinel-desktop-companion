@@ -59,6 +59,8 @@ unsafe fn label(
 }
 pub struct Panel {
     pub page: usize,
+    pub diagnostics: Vec<String>,
+    pub simulate: Option<String>,
     pub test: bool,
     events: Vec<String>,
     pub h: HWND,
@@ -93,6 +95,8 @@ impl Panel {
         );
         Self {
             page: 0,
+            diagnostics: vec![],
+            simulate: None,
             test: false,
             events: lines().into_keys().collect(),
             h,
@@ -166,6 +170,8 @@ impl Panel {
                 "Dialogue",
                 "Event switches",
                 "Sensor status",
+                "Diagnostics",
+                "Simulate event",
             ][self.page],
             292,
             28,
@@ -396,7 +402,30 @@ impl Panel {
             block(d, x, 422, w, 35, 0x332329, 10);
             label(d, title, x, 425, w, 14, 0x9082ff, DT_CENTER);
         };
-        if self.page == 3 {
+        if self.page == 5 {
+            for (i, t) in self.diagnostics.iter().enumerate() {
+                label(d, t, 292, 65 + i as i32 * 24, 375, 14, TEXT, 0)
+            }
+            block(d, 292, 382, 374, 30, 0x252325, 8);
+            label(
+                d,
+                if o.on("Logging") {
+                    "Event log   •   On"
+                } else {
+                    "Event log   •   Off"
+                },
+                292,
+                383,
+                374,
+                14,
+                TEXT,
+                DT_CENTER,
+            );
+            button(292, 180, "Sensor status");
+            button(484, 182, "Simulate event");
+            return;
+        }
+        if self.page == 3 || self.page == 6 {
             for (i, k) in self.events.iter().enumerate() {
                 let x = 291 + (i / 12) as i32 * 191;
                 let y = 70 + (i % 12) as i32 * 28;
@@ -404,7 +433,13 @@ impl Panel {
                 label(d, &k.replace('_', " "), x + 9, y - 1, 132, 14, TEXT, 0);
                 label(
                     d,
-                    if o.on(k) { "On" } else { "Off" },
+                    if self.page == 6 {
+                        "Run"
+                    } else if o.on(k) {
+                        "On"
+                    } else {
+                        "Off"
+                    },
                     x + 140,
                     y - 1,
                     40,
@@ -413,7 +448,15 @@ impl Panel {
                     DT_CENTER,
                 );
             }
-            button(292, 180, "Back to awareness");
+            button(
+                292,
+                180,
+                if self.page == 6 {
+                    "Diagnostics"
+                } else {
+                    "Back to awareness"
+                },
+            );
             return;
         }
         if self.page == 4 {
@@ -434,8 +477,19 @@ impl Panel {
             {
                 let y = 75 + i as i32 * 33;
                 let v = if i < 6 {
-                    mon.readings[i]
-                        .map(|v| format!("{} {}", v, if i == 3 || i == 4 { "°C" } else { "%" }))
+                    mon.success[i].map(|(v, t)| {
+                        format!(
+                            "{}{} {} · {}s ago",
+                            if mon.readings[i].is_none() {
+                                "Last "
+                            } else {
+                                ""
+                            },
+                            v,
+                            if i == 3 || i == 4 { "°C" } else { "%" },
+                            GetTickCount64().saturating_sub(t) / 1000
+                        )
+                    })
                 } else if i < 9 && mon.available[i - 6] {
                     Some("Available".to_string())
                 } else {
@@ -454,6 +508,7 @@ impl Panel {
                 );
             }
             button(292, 180, "Back to awareness");
+            button(484, 182, "Diagnostics");
             return;
         }
         let start = if self.page == 1 { 0 } else { 10 };
@@ -511,15 +566,25 @@ impl Panel {
             match self.page {
                 1 => self.page = if x < 480 { 3 } else { 4 },
                 2 => self.test = true,
+                4 => self.page = if x < 480 { 1 } else { 5 },
+                5 => self.page = if x < 480 { 4 } else { 6 },
+                6 => self.page = 5,
                 _ => self.page = 1,
             }
             return;
         }
         let o = &mut c.awareness;
-        if self.page == 3 && (70..406).contains(&y) {
+        if self.page == 5 && (382..412).contains(&y) {
+            o.0.insert("Logging".into(), 1 - o.get("Logging"));
+        }
+        if matches!(self.page, 3 | 6) && (70..406).contains(&y) {
             let i = ((y - 70) / 28 + 12 * ((x - 291) / 191)) as usize;
             if let Some(k) = self.events.get(i) {
-                o.0.insert(k.clone(), 1 - o.get(k));
+                if self.page == 6 {
+                    self.simulate = Some(k.clone());
+                } else {
+                    o.0.insert(k.clone(), 1 - o.get(k));
+                }
             }
         }
         if self.page <= 2 && (74..415).contains(&y) {

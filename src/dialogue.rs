@@ -25,6 +25,7 @@ pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Personality", 0, 0, 2, 1),
     ("Fullscreen dialogue", 0, 0, 1, 1),
     ("Fullscreen warnings", 0, 0, 1, 1),
+    ("Logging", 0, 0, 1, 1),
 ];
 impl Options {
     pub fn get(&self, k: &str) -> i32 {
@@ -74,12 +75,11 @@ pub struct Engine {
     quiet: u64,
     seed: u64,
     warning_until: u64,
-    pub last_event:String,
-    pub decision:String,
-    pub last_line:String,
-    pub serial:u64,
-    pub ac:AcState,
-
+    pub last_event: String,
+    pub decision: String,
+    pub last_line: String,
+    pub serial: u64,
+    pub ac: AcState,
 }
 impl Engine {
     pub fn new(seed: u64) -> Self {
@@ -120,25 +120,81 @@ impl Engine {
             *count = 0
         }
     }
-    pub fn choose(&mut self, o: &Options, m: Mode, now: u64) -> Option<(&'static str, String)> {
-        if self.events.is_empty(){return None}
-        self.serial+=1;
-        self.last_event=self.events.iter().map(|x|x.0).collect::<Vec<_>>().join(", ");
-        self.decision.clear();
-        let mut best=None;
-        for (key,val) in self.events.drain(..){
-          let ac=matches!(key,"plug"|"unplug");
-          let reason=if m.hidden{"hidden"}else if m.high{"RAM saver"}else if !o.on("Monitoring"){"monitoring off"}else if !o.on("Dialogue"){"dialogue off"}else if !o.on(key){"event off"}else if !allowed(o,m,key){"fullscreen policy"}else if !ac&&self.history.get(key).is_some_and(|e|now<e.1){"event cooldown"}else if !ac&&now<self.quiet&&(!important(key)||now<self.warning_until){"global cooldown"}else{""};
-          if !reason.is_empty(){self.decision+=&format!("{key}: {reason} ");continue}
-          let priority=match key{"low"|"cpu_hot"|"gpu_hot"=>5,"plug"|"unplug"=>4,"ram"=>3,"wifi_on"|"wifi_change"|"wifi_off"|"wake"=>2,_=>1};
-          if let Some((rank,other,_))=&best{
-              if priority<=*rank{self.decision+=&format!("{key}: lower priority ");continue}
-              self.decision+=&format!("{other}: lower priority ");
-          }
-          best=Some((priority,key,val));
+    pub fn simulate(&mut self, key: &str, o: &Options, m: Mode) -> Option<(&'static str, String)> {
+        let line = self.db.get(key)?.get(o.get("Personality") as usize * 3)?;
+        self.serial += 1;
+        self.last_event = format!("SIM {key}");
+        self.decision = if m.hidden {
+            "hidden"
+        } else if m.full {
+            "fullscreen policy"
+        } else {
+            "manual preview"
         }
-        let (_,k,value)=best?;
-        self.decision+=&format!("{k} selected");
+        .into();
+        (!m.hidden && !m.full).then(|| {
+            (
+                "test",
+                format!("SIM · {}", line.replace("{value}", "Sample")),
+            )
+        })
+    }
+    pub fn choose(&mut self, o: &Options, m: Mode, now: u64) -> Option<(&'static str, String)> {
+        if self.events.is_empty() {
+            return None;
+        }
+        self.serial += 1;
+        self.last_event = self
+            .events
+            .iter()
+            .map(|x| x.0)
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.decision.clear();
+        let mut best = None;
+        for (key, val) in self.events.drain(..) {
+            let ac = matches!(key, "plug" | "unplug");
+            let reason = if m.hidden {
+                "hidden"
+            } else if m.high {
+                "RAM saver"
+            } else if !o.on("Monitoring") {
+                "monitoring off"
+            } else if !o.on("Dialogue") {
+                "dialogue off"
+            } else if !o.on(key) {
+                "event off"
+            } else if !allowed(o, m, key) {
+                "fullscreen policy"
+            } else if !ac && self.history.get(key).is_some_and(|e| now < e.1) {
+                "event cooldown"
+            } else if !ac && now < self.quiet && (!important(key) || now < self.warning_until) {
+                "global cooldown"
+            } else {
+                ""
+            };
+            if !reason.is_empty() {
+                self.decision += &format!("{key}: {reason} ");
+                continue;
+            }
+            let priority = match key {
+                "low" | "cpu_hot" | "gpu_hot" => 5,
+                "plug" | "unplug" => 4,
+                "ram" => 3,
+                "wifi_on" | "wifi_change" | "wifi_off" | "wake" => 2,
+                _ => 1,
+            };
+            if let Some((rank, other, _)) = &best {
+                if priority <= *rank {
+                    self.decision += &format!("{key}: lower priority ");
+                    continue;
+                }
+                self.decision += &format!("{other}: lower priority ");
+            }
+            best = Some((priority, key, val));
+        }
+        let (_, k, value) = best?;
+        self.decision += &format!("{k} selected");
         let options = self.db.get(k)?;
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -294,7 +350,8 @@ mod tests {
 }
 impl Engine {
     pub fn baseline(&mut self) {
-        self.ac=AcState::default();self.states.clear();
+        self.ac = AcState::default();
+        self.states.clear();
         self.counts.clear();
         self.events.clear()
     }
@@ -349,50 +406,141 @@ mod regression {
 }
 
 #[derive(Default)]
-pub struct AcState{
-pub mains:Option<bool>,pending:Option<(bool,u64)>,ignore_poll_until:u64,pub source:&'static str
+pub struct AcState {
+    pub mains: Option<bool>,
+    pending: Option<(bool, u64)>,
+    ignore_poll_until: u64,
+    pub source: &'static str,
 }
-impl AcState{
-pub fn notify(&mut self,raw:u32,now:u64){
- // GUID_ACDC_POWER_SOURCE uses 0 for AC, 1 for battery and 2 for a short-term supply.
- if raw>1{return}
- let ac=raw==0;
- if self.pending.map(|p|p.0)!=Some(ac){self.pending=Some((ac,now+350))}
- self.ignore_poll_until=now+2000;
+impl AcState {
+    pub fn notify(&mut self, raw: u32, now: u64) {
+        // GUID_ACDC_POWER_SOURCE uses 0 for AC, 1 for battery and 2 for a short-term supply.
+        if raw > 1 {
+            return;
+        }
+        let ac = raw == 0;
+        if self.pending.map(|p| p.0) != Some(ac) {
+            self.pending = Some((ac, now + 350))
+        }
+        self.ignore_poll_until = now + 2000;
+    }
+    pub fn sample(&mut self, status: Option<u8>, now: u64) -> Option<&'static str> {
+        let ac = match self.pending {
+            Some((_, until)) if now < until => return None,
+            Some((ac, _)) => {
+                self.pending = None;
+                self.source = "notification";
+                ac
+            }
+            None if now >= self.ignore_poll_until => {
+                let v = status.filter(|v| *v <= 1)?;
+                self.source = "poll";
+                v == 1
+            }
+            _ => return None,
+        };
+        self.mains
+            .replace(ac)
+            .filter(|old| *old != ac)
+            .map(|_| if ac { "plug" } else { "unplug" })
+    }
 }
-pub fn sample(&mut self,status:Option<u8>,now:u64)->Option<&'static str>{
- let ac=match self.pending{
- Some((_,until)) if now<until=>return None,
- Some((ac,_))=>{self.pending=None;self.source="notification";ac},
- None if now>=self.ignore_poll_until=>{let v=status.filter(|v|*v<=1)?;self.source="poll";v==1},
- _=>return None};
- self.mains.replace(ac).filter(|old|*old!=ac).map(|_|if ac{"plug"}else{"unplug"})
+impl Engine {
+    pub fn state(&self, k: &str) -> &str {
+        self.states
+            .get(k)
+            .map(String::as_str)
+            .unwrap_or("Unavailable")
+    }
+    pub fn power_sample(&mut self, status: Option<u8>, now: u64) {
+        if let Some(k) = self.ac.sample(status, now) {
+            self.events.push((k, String::new()))
+        }
+    }
 }
+#[cfg(test)]
+mod ac_tests {
+    use super::*;
+    #[test]
+    fn source_and_cooldowns() {
+        let mut e = Engine::new(8);
+        let o = Options::default();
+        let m = Mode::default();
+        e.power_sample(Some(0), 10);
+        assert!(e.events.is_empty());
+        e.events.push(("music", String::new()));
+        e.choose(&o, m, 20).unwrap();
+        for (t, raw, k) in [(100, 0, "plug"), (1100, 1, "unplug"), (2200, 0, "plug")] {
+            e.ac.notify(raw, t);
+            e.ac.notify(raw, t + 10);
+            e.power_sample(None, t + 200);
+            assert!(e.events.is_empty());
+            e.power_sample(None, t + 400);
+            assert_eq!(e.choose(&o, m, t + 400).unwrap().0, k);
+            e.power_sample(Some(raw as u8), t + 500);
+            assert!(e.events.is_empty())
+        }
+        e.power_sample(Some(255), 6000);
+        e.power_sample(Some(1), 6100);
+        assert!(e.events.is_empty());
+        e.power_sample(Some(0), 7000);
+        assert_eq!(e.choose(&o, m, 7000).unwrap().0, "unplug");
+    }
+    #[test]
+    fn bounce_and_suppression() {
+        let mut e = Engine::new(3);
+        let o = Options::default();
+        let mut m = Mode::default();
+        e.power_sample(Some(1), 0);
+        e.ac.notify(1, 100);
+        e.ac.notify(0, 230);
+        e.power_sample(None, 650);
+        assert!(e.events.is_empty());
+        e.ac.notify(2, 800);
+        e.ac.notify(1, 900);
+        e.power_sample(None, 1400);
+        m.full = true;
+        assert!(e.choose(&o, m, 1400).is_none());
+        assert!(e.decision.contains("fullscreen"));
+        m.full = false;
+        e.baseline();
+        e.power_sample(Some(0), 5000);
+        assert!(e.choose(&o, m, 5000).is_none())
+    }
 }
-impl Engine{
- pub fn state(&self,k:&str)->&str{self.states.get(k).map(String::as_str).unwrap_or("Unavailable")}
- pub fn power_sample(&mut self,status:Option<u8>,now:u64){
- if let Some(k)=self.ac.sample(status,now){self.events.push((k,String::new()))}
- }
-}
-#[cfg(test)]mod ac_tests{
-use super::*;
-#[test]fn source_and_cooldowns(){
- let mut e=Engine::new(8);let o=Options::default();let m=Mode::default();
- e.power_sample(Some(0),10);assert!(e.events.is_empty());
- e.events.push(("music",String::new()));e.choose(&o,m,20).unwrap();
- for (t,raw,k) in [(100,0,"plug"),(1100,1,"unplug"),(2200,0,"plug")]{
- e.ac.notify(raw,t);e.ac.notify(raw,t+10);e.power_sample(None,t+200);assert!(e.events.is_empty());
- e.power_sample(None,t+400);assert_eq!(e.choose(&o,m,t+400).unwrap().0,k);
- e.power_sample(Some(raw as u8),t+500);assert!(e.events.is_empty())}
- e.power_sample(Some(255),6000);e.power_sample(Some(1),6100);assert!(e.events.is_empty());
- e.power_sample(Some(0),7000);assert_eq!(e.choose(&o,m,7000).unwrap().0,"unplug");
-}
-#[test]fn bounce_and_suppression(){
- let mut e=Engine::new(3);let o=Options::default();let mut m=Mode::default();e.power_sample(Some(1),0);
- e.ac.notify(1,100);e.ac.notify(0,230);e.power_sample(None,650);assert!(e.events.is_empty());
- e.ac.notify(2,800);e.ac.notify(1,900);e.power_sample(None,1400);
- m.full=true;assert!(e.choose(&o,m,1400).is_none());assert!(e.decision.contains("fullscreen"));
- m.full=false;e.baseline();e.power_sample(Some(0),5000);assert!(e.choose(&o,m,5000).is_none())
-}
+#[cfg(test)]
+mod diagnostics_tests {
+    use super::*;
+    #[test]
+    fn simulated_previews_are_isolated() {
+        let mut e = Engine::new(17);
+        let o = Options::default();
+        for k in lines().keys() {
+            assert!(e
+                .simulate(k, &o, Mode::default())
+                .unwrap()
+                .1
+                .starts_with("SIM"));
+        }
+        assert!(e.history.is_empty() && e.events.is_empty() && e.ac.mains.is_none());
+        assert!(!o.on("Logging"));
+    }
+    #[test]
+    fn fullscreen_does_not_defer_events() {
+        let mut e = Engine::new(17);
+        let o = Options::default();
+        e.events.push(("plug", String::new()));
+        assert!(e
+            .choose(
+                &o,
+                Mode {
+                    full: true,
+                    ..Mode::default()
+                },
+                1000
+            )
+            .is_none());
+        assert!(e.decision.contains("fullscreen policy"));
+        assert!(e.choose(&o, Mode::default(), 2000).is_none());
+    }
 }

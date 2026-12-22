@@ -58,7 +58,7 @@ impl Mode {
         self.high = ram >= 80 || self.high && ram >= 75;
         self.full = full;
         self.hidden = !c.visible || full && c.fullscreen == 2;
-        self.interval = if self.hidden || !c.animate || full && c.fullscreen == 1 {
+        self.interval = if self.hidden || !c.animate || c.glow == 0 || full && c.fullscreen == 1 {
             0
         } else if self.high || full {
             84
@@ -70,7 +70,7 @@ impl Mode {
 pub struct Emblem {
     pub w: i32,
     pub h: i32,
-    coverage: Vec<(u8, u8, usize)>,
+    coverage: Vec<(u32, u16, u8, u8)>,
     sweep: Vec<u8>,
     last: Option<(u32, i32, i32)>,
 }
@@ -91,7 +91,14 @@ impl Emblem {
                         n += 1;
                     }
                 }
-                coverage.push(((a / n) as u8, (b / n) as u8, (x + y / 3) as usize))
+                if a >= n || b >= n {
+                    coverage.push((
+                        ((y * w + x) * 4) as u32,
+                        (x + y / 3) as u16,
+                        (a / n) as u8,
+                        (b / n) as u8,
+                    ))
+                }
             }
         }
         Self {
@@ -121,16 +128,33 @@ impl Emblem {
         if self.last == Some(key) {
             return false;
         }
+        let refresh = self.last.is_none_or(|k| k.2 != c.brightness);
+        if self.last.is_none() {
+            dst.fill(0)
+        }
         self.last = Some(key);
         for (i, k) in self.sweep.iter_mut().enumerate() {
             let v = (1. - (i as i32 - center).abs() as f32 / (self.w as f32 * 0.085)).max(0.);
             *k = (v * v * 60.) as u8;
         }
-        for (&(core, halo, i), px) in self.coverage.iter().zip(dst.chunks_exact_mut(4)) {
+        let mut color = [[0u32; 2]; 256];
+        for (v, pair) in color.iter_mut().enumerate() {
+            let red = v as u32 * strength * c.brightness as u32 / 25500;
+            *pair = [red, red * 6 / 255];
+        }
+        for &(at, i, core, halo) in &self.coverage {
+            if !refresh && halo == 0 {
+                continue;
+            }
+            let px = &mut dst[at as usize..at as usize + 4];
             let white = core as u32 * c.brightness as u32 / 100;
-            let sweep = self.sweep[i] as u32;
-            let red = halo as u32 * (strength + sweep).min(255) * c.brightness as u32 / 25500;
-            let tint = red * (6 + sweep) / 255;
+            let sweep = self.sweep[i as usize] as u32;
+            let [red, tint] = if sweep == 0 {
+                color[halo as usize]
+            } else {
+                let red = halo as u32 * (strength + sweep).min(255) * c.brightness as u32 / 25500;
+                [red, red * (6 + sweep) / 255]
+            };
             let a = (white + red).min(255) as u8;
             px.copy_from_slice(&[(white + tint) as u8, (white + tint / 2) as u8, a, a]);
         }

@@ -78,7 +78,7 @@ struct Gpu {
     query: isize,
     counter: isize,
     tried: bool,
-    buf:Vec<u64>,
+    buf: Vec<u64>,
 }
 impl Gpu {
     unsafe fn sample(&mut self) -> Option<i32> {
@@ -107,26 +107,38 @@ impl Gpu {
         if size == 0 || size > 2097152 {
             return None;
         }
-        self.buf.resize(size.div_ceil(8) as usize,0);
+        self.buf.resize(size.div_ceil(8) as usize, 0);
         let p = self.buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
         if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, p) != 0
         {
             return None;
         }
         // Sum per-process instances sharing the adapter LUID and physical engine.
-        let mut totals=std::collections::BTreeMap::new();
-        for item in std::slice::from_raw_parts(p,count as usize){
-          if item.FmtValue.CStatus>1||item.szName.is_null(){continue}
-          let val=item.FmtValue.Anonymous.doubleValue;
-          if !val.is_finite()||val<0.{continue}
-          let mut len=0;while len<512 && *item.szName.add(len)!=0{len+=1}
-          let name=String::from_utf16_lossy(std::slice::from_raw_parts(item.szName,len));
-          if let Some((_,suffix))=name.split_once("_luid_"){
-            let engine=suffix.split("_engtype_").next()?;
-            if engine.contains("_eng_"){*totals.entry(engine.to_owned()).or_insert(0.)+=val}
-          }
+        let mut totals = std::collections::BTreeMap::new();
+        for item in std::slice::from_raw_parts(p, count as usize) {
+            if item.FmtValue.CStatus > 1 || item.szName.is_null() {
+                continue;
+            }
+            let val = item.FmtValue.Anonymous.doubleValue;
+            if !val.is_finite() || val < 0. {
+                continue;
+            }
+            let mut len = 0;
+            while len < 512 && *item.szName.add(len) != 0 {
+                len += 1
+            }
+            let name = String::from_utf16_lossy(std::slice::from_raw_parts(item.szName, len));
+            if let Some((_, suffix)) = name.split_once("_luid_") {
+                let engine = suffix.split("_engtype_").next()?;
+                if engine.contains("_eng_") {
+                    *totals.entry(engine.to_owned()).or_insert(0.) += val
+                }
+            }
         }
-        totals.into_values().reduce(f64::max).map(|v|v.round().min(100.)as i32)
+        totals
+            .into_values()
+            .reduce(f64::max)
+            .map(|v| v.round().min(100.) as i32)
     }
 }
 impl Drop for Gpu {
@@ -203,61 +215,63 @@ unsafe fn cpu_temp() -> Option<i32> {
         .reduce(f32::max)
         .map(|n| n.round() as i32)
 }
-unsafe fn power(e: &mut Engine, o: &Options,now:u64) -> Option<i32> {
-    let mut plan = null_mut();
-    if PowerGetActiveScheme(null_mut(), &mut plan) == 0 && !plan.is_null() {
-        let mut name = [0u16; 128];
-        let mut size = 256;
-        if PowerReadFriendlyName(
-            null_mut(),
-            plan,
-            null(),
-            null(),
-            name.as_mut_ptr().cast(),
-            &mut size,
-        ) == 0
-        {
-            e.edge(
-                "plan",
-                String::from_utf16_lossy(&name)
-                    .trim_end_matches('\0')
-                    .to_owned(),
-                "plan",
-            )
+unsafe fn power(e: &mut Engine, o: &Options, now: u64, plans: bool) -> Option<i32> {
+    if plans {
+        let mut plan = null_mut();
+        if PowerGetActiveScheme(null_mut(), &mut plan) == 0 && !plan.is_null() {
+            let mut name = [0u16; 128];
+            let mut size = 256;
+            if PowerReadFriendlyName(
+                null_mut(),
+                plan,
+                null(),
+                null(),
+                name.as_mut_ptr().cast(),
+                &mut size,
+            ) == 0
+            {
+                e.edge(
+                    "plan",
+                    String::from_utf16_lossy(&name)
+                        .trim_end_matches('\0')
+                        .to_owned(),
+                    "plan",
+                )
+            }
+            LocalFree(plan.cast());
         }
-        LocalFree(plan.cast());
-    }
-    if let Some(f) = GetProcAddress(
-        GetModuleHandleW(w!("powrprof.dll")),
-        c"PowerGetEffectiveOverlayScheme".as_ptr().cast(),
-    ) {
-        let get: unsafe extern "system" fn(*mut windows_sys::core::GUID) -> u32 = transmute(f);
-        let mut id = zeroed();
-        if get(&mut id) == 0 {
-            let mode = match id.data1 {
-                0 => "Balanced",
-                0xdede0223 => "Best performance",
-                0x961cc777 => "Best efficiency",
-                _ => "Custom",
-            };
-            e.edge("mode", mode.into(), "mode")
+        if let Some(f) = GetProcAddress(
+            GetModuleHandleW(w!("powrprof.dll")),
+            c"PowerGetEffectiveOverlayScheme".as_ptr().cast(),
+        ) {
+            let get: unsafe extern "system" fn(*mut windows_sys::core::GUID) -> u32 = transmute(f);
+            let mut id = zeroed();
+            if get(&mut id) == 0 {
+                let mode = match id.data1 {
+                    0 => "Balanced",
+                    0xdede0223 => "Best performance",
+                    0x961cc777 => "Best efficiency",
+                    _ => "Custom",
+                };
+                e.edge("mode", mode.into(), "mode")
+            }
         }
     }
     let mut p: SYSTEM_POWER_STATUS = zeroed();
     if GetSystemPowerStatus(&mut p) == 0 {
         return None;
     }
-    e.power_sample(Some(p.ACLineStatus),now);
+    e.power_sample(Some(p.ACLineStatus), now);
     e.edge(
         "saving",
-        p.SystemStatusFlag.to_string(),
-        if p.SystemStatusFlag == 1 { "mode" } else { "" },
-    );
-    if let Some(("mode", v)) = e.events.last_mut() {
-        if v == "1" {
-            *v = "Energy saver".into()
+        if p.SystemStatusFlag == 1 {
+            "Energy saver"
+        } else {
+            "Energy saver off"
         }
-    }
+        .into(),
+        "mode",
+    );
     let value = (p.BatteryLifePercent <= 100).then_some(p.BatteryLifePercent as i32);
     let low = value.is_some_and(|v| v <= o.get("Battery %")) && p.ACLineStatus == 0;
     e.edge("low", low.to_string(), if low { "low" } else { "" });
@@ -268,8 +282,9 @@ unsafe fn power(e: &mut Engine, o: &Options,now:u64) -> Option<i32> {
 }
 #[derive(Default)]
 pub struct Monitor {
-    pub ac_registered:bool,pub usb_registered:bool,
-    pub success:[Option<(i32,u64)>;6],
+    pub ac_registered: bool,
+    pub usb_registered: bool,
+    pub success: [Option<(i32, u64)>; 6],
     worker: Option<Worker>,
     epoch: u64,
     prev: Option<(u64, u64)>,
@@ -297,7 +312,10 @@ impl Monitor {
         )
     }
     pub fn notice(&mut self, m: &MSG, now: u64, e: &mut Engine) {
-        if m.message==WM_APP+6{e.ac.notify(m.wParam as u32,now);return}
+        if m.message == WM_APP + 6 {
+            e.ac.notify(m.wParam as u32, now);
+            return;
+        }
         if m.message == WM_APP + 4 {
             self.network = now + 1500;
             self.epoch += 1
@@ -336,96 +354,125 @@ impl Monitor {
     ) {
         self.changed = false;
         if !o.on("Monitoring") || m.hidden {
-            if self.worker.is_some() {
-                self.worker=None;self.gpu=Gpu::default();self.readings=[None;6];self.available=[false;3];self.reset(e);self.changed=true;
+            if self.worker.is_some() || self.readings.iter().any(Option::is_some) {
+                self.worker = None;
+                self.gpu = Gpu::default();
+                self.readings = [None; 6];
+                self.available = [false; 3];
+                self.reset(e);
+                self.changed = true;
             }
             return;
         }
-        e.power_sample(None,now);
-        if m.full && !o.on("Fullscreen dialogue") && !o.on("Fullscreen warnings"){
-            self.readings=[None;6];self.available=[false;3];return;
+        e.power_sample(None, now);
+        let limited = m.full && (!o.on("Fullscreen dialogue") || !o.on("Dialogue") || m.high);
+        if limited && (!o.on("Fullscreen warnings") || !o.on("Dialogue") || m.high) {
+            self.readings = [None; 6];
+            self.available = [false; 3];
+            return;
         }
-        let worker = self.worker.get_or_insert_with(|| Worker::new(h as usize));
-        let slow = m.high || m.full && !o.on("Fullscreen warnings") && !o.on("Fullscreen dialogue");
+        let slow = m.high;
         let interval = if slow {
             30000
         } else {
             o.get("Sample seconds") as u64 * 1000
         };
-        if now >= self.network {
-            let _ = worker.tx.try_send(self.epoch);
-            self.network = now + interval;
-        }
-        while let Ok((epoch, v)) = worker.rx.try_recv() {
-            if epoch != self.epoch {
-                continue;
+        if !limited {
+            let worker = self.worker.get_or_insert_with(|| Worker::new(h as usize));
+            if now >= self.network {
+                let _ = worker.tx.try_send(self.epoch);
+                self.network = now + interval;
             }
-            self.available = [v.wifi.is_some(), v.net.is_some(), v.media.is_some()];
-            if let Some(name) = v.wifi {
-                e.wifi(name)
+            while let Ok((epoch, v)) = worker.rx.try_recv() {
+                if epoch != self.epoch {
+                    continue;
+                }
+                self.available = [v.wifi.is_some(), v.net.is_some(), v.media.is_some()];
+                if let Some(name) = v.wifi {
+                    e.wifi(name)
+                }
+                if let Some(a) = v.net {
+                    e.edge("net", a.to_string(), if a { "online" } else { "offline" })
+                }
+                if let Some(a) = v.media {
+                    e.edge("media", a.to_string(), if a { "music" } else { "pause" })
+                }
+                self.changed = true;
             }
-            if let Some(a) = v.net {
-                e.edge("net", a.to_string(), if a { "online" } else { "offline" })
-            }
-            if let Some(a) = v.media {
-                e.edge("media", a.to_string(), if a { "music" } else { "pause" })
-            }
-            self.changed = true;
+        } else {
+            self.available = [false; 3];
+            self.readings[0] = None;
+            self.readings[2] = None;
         }
         if now >= self.power_due {
-            self.readings[5] = power(e, o,now);
-            self.power_due = now + interval.min(5000);if let Some(v)=self.readings[5]{self.success[5]=Some((v,now))}
+            self.readings[5] = power(e, o, now, !limited);
+            self.power_due = now + interval.min(5000);
+            if let Some(v) = self.readings[5] {
+                self.success[5] = Some((v, now))
+            }
             self.changed = true;
         }
         if now >= self.next {
             self.next = now + interval;
             self.changed = true;
-            let mut t: [FILETIME; 3] = zeroed();
-            if GetSystemTimes(&mut t[0], &mut t[1], &mut t[2]) != 0 {
-                let [idle, k, u] =
-                    t.map(|t| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64);
-                if let Some((i, n)) = self.prev.replace((idle, k + u)) {
-                    self.readings[0] = Some(
-                        (100.
-                            - 100. * idle.saturating_sub(i) as f64
-                                / (k + u).saturating_sub(n).max(1) as f64)
-                            .clamp(0., 100.)
-                            .round() as i32,
-                    )
-                }
-            }
             self.readings[1] = Some(ram as i32);
-            self.readings[2] = self.gpu.sample();
-            for (i, k) in ["cpu", "ram", "gpu"].into_iter().enumerate() {
-                if let Some(v)=self.readings[i]{self.success[i]=Some((v,now))} e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
-            }
-            let mut li = LASTINPUTINFO {
-                cbSize: size_of::<LASTINPUTINFO>() as _,
-                dwTime: 0,
-            };
-            if GetLastInputInfo(&mut li) != 0 {
-                let elapsed = GetTickCount().wrapping_sub(li.dwTime) as u64;
-                if elapsed < o.get("Idle minutes") as u64 * 60000 {
-                    self.idle = 0
-                } else if now >= self.idle {
-                    if self.idle != 0 || elapsed < o.get("Idle minutes") as u64 * 60000 + interval {
-                        e.events.push(("idle", String::new()))
+            if limited {
+                self.success[1] = Some((ram as i32, now));
+                e.warning("ram", self.readings[1], o.get("RAM %"), "%");
+            } else {
+                self.readings[0] = None;
+                let mut t: [FILETIME; 3] = zeroed();
+                if GetSystemTimes(&mut t[0], &mut t[1], &mut t[2]) != 0 {
+                    let [idle, k, u] =
+                        t.map(|t| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64);
+                    if let Some((i, n)) = self.prev.replace((idle, k + u)) {
+                        self.readings[0] = Some(
+                            (100.
+                                - 100. * idle.saturating_sub(i) as f64
+                                    / (k + u).saturating_sub(n).max(1) as f64)
+                                .clamp(0., 100.)
+                                .round() as i32,
+                        )
                     }
-                    self.idle = now + 900000 + now % 300000;
                 }
+
+                self.readings[2] = self.gpu.sample();
+                for (i, k) in ["cpu", "ram", "gpu"].into_iter().enumerate() {
+                    if let Some(v) = self.readings[i] {
+                        self.success[i] = Some((v, now))
+                    }
+                    e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
+                }
+                let mut li = LASTINPUTINFO {
+                    cbSize: size_of::<LASTINPUTINFO>() as _,
+                    dwTime: 0,
+                };
+                if GetLastInputInfo(&mut li) != 0 {
+                    let elapsed = GetTickCount().wrapping_sub(li.dwTime) as u64;
+                    if elapsed < o.get("Idle minutes") as u64 * 60000 {
+                        self.idle = 0
+                    } else if now >= self.idle {
+                        if self.idle != 0
+                            || elapsed < o.get("Idle minutes") as u64 * 60000 + interval
+                        {
+                            e.events.push(("idle", String::new()))
+                        }
+                        self.idle = now + 900000 + now % 300000;
+                    }
+                }
+                let mut t = zeroed();
+                GetLocalTime(&mut t);
+                let hour = t.wHour;
+                e.edge(
+                    "clock",
+                    hour.to_string(),
+                    match hour {
+                        23 => "night",
+                        7 => "morning",
+                        _ => "",
+                    },
+                );
             }
-            let mut t = zeroed();
-            GetLocalTime(&mut t);
-            let hour = t.wHour;
-            e.edge(
-                "clock",
-                hour.to_string(),
-                match hour {
-                    23 => "night",
-                    7 => "morning",
-                    _ => "",
-                },
-            );
         }
         if now >= self.sensors {
             self.sensors = now
@@ -438,7 +485,10 @@ impl Monitor {
             self.readings[4] = gpu_temp();
             self.changed = true;
             for (i, k) in [(3, "cpu_hot"), (4, "gpu_hot")] {
-                if let Some(v)=self.readings[i]{self.success[i]=Some((v,now))} e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), " °C")
+                if let Some(v) = self.readings[i] {
+                    self.success[i] = Some((v, now))
+                }
+                e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), " °C")
             }
         }
     }
@@ -456,7 +506,7 @@ impl Monitor {
     }
 }
 
-pub unsafe fn subscriptions(h: HWND) -> (impl Drop,bool) {
+pub unsafe fn subscriptions(h: HWND) -> (impl Drop, bool) {
     struct Subscriptions(Vec<HPOWERNOTIFY>);
     impl Drop for Subscriptions {
         fn drop(&mut self) {
@@ -467,7 +517,8 @@ pub unsafe fn subscriptions(h: HWND) -> (impl Drop,bool) {
             }
         }
     }
-    let mut items = Vec::new();let mut ac=false;
+    let mut items = Vec::new();
+    let mut ac = false;
     for guid in [
         0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548,
         0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1,
@@ -475,8 +526,9 @@ pub unsafe fn subscriptions(h: HWND) -> (impl Drop,bool) {
     ] {
         let p = RegisterPowerSettingNotification(h, &windows_sys::core::GUID::from_u128(guid), 0);
         if p != 0 {
-            ac|=guid==0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548;items.push(p)
+            ac |= guid == 0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548;
+            items.push(p)
         }
     }
-    (Subscriptions(items),ac)
+    (Subscriptions(items), ac)
 }
