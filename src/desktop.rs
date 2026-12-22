@@ -123,6 +123,7 @@ unsafe fn fullscreen() -> bool {
 const BASE: u32 = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
+        WM_DEVICECHANGE|WM_POWERBROADCAST=>{PostMessageW(h,WM_APP+5,m as _,w as _);1}
         WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
         WM_APP | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_CLOSE => {
             PostMessageW(h, WM_APP + 1, m as usize, l);
@@ -224,6 +225,11 @@ pub unsafe fn run() {
     let mut drag = None;
     let mut dirty = true;
     let mut mode = Mode::default();
+let usb=monitor::Monitor::register(h);
+let mut monitor=monitor::Monitor::default();
+let mut engine=Engine::new(GetTickCount64());
+let mut bubble:Option<bubble::Bubble>=None;
+let mut test=std::env::args().any(|a|a=="--test-dialogue");
     let mut ram = 0;
     let mut next = 0;
     let mut full = fullscreen();
@@ -252,6 +258,16 @@ pub unsafe fn run() {
         let old = mode;
         mode.update(&c, ram, full);
         dirty |= old != mode;
+let o=&c.awareness;
+if old.full!=mode.full||old.high!=mode.high {monitor.reset(now,&mut engine);}
+monitor.poll(h,&mut engine,o,mode,now,ram);
+let message=engine.choose(o,mode,now);
+let message=if std::mem::take(&mut test)&&!mode.hidden&&!mode.full{Some(("test",["Ready up. All systems in position!","Yes, the bubble works. Impressive.","Dialogue test successful."][o.get("Personality")as usize].to_owned()))}else{message};
+if let Some((k,line))=message{bubble.take();bubble=Some(bubble::Bubble::new(h,k,line,o,now));}
+if let Some(b)=&mut bubble{
+if mode.hidden||b.key=="test"&&mode.full||b.key!="test"&&!allowed(o,mode,b.key)||!b.update(&c,now){bubble=None}
+}
+
         if mode.interval > 0 {
             clock += now - prev
         }
@@ -313,6 +329,8 @@ pub unsafe fn run() {
             break;
         }
         let pt = m.pt;
+if m.hwnd==h {monitor.notice(&m,GetTickCount64(),&mut engine);}
+if m.message>=WM_APP+3&&m.message<=WM_APP+5{continue}
         if m.message == restart {
             Shell_NotifyIconW(NIM_ADD, &tray);
             continue;
@@ -433,7 +451,7 @@ pub unsafe fn run() {
         }
     }
     save(&c);
-    drop(panel);
+    drop(bubble);UnregisterDeviceNotification(usb);drop(panel);
     Shell_NotifyIconW(NIM_DELETE, &tray);
     DestroyIcon(ico);
     DestroyWindow(h);
@@ -441,3 +459,4 @@ pub unsafe fn run() {
 }
 mod panel;
 use panel::Panel;
+mod monitor;mod bubble;use sentinel::dialogue::*;

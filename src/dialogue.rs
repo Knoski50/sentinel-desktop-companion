@@ -282,3 +282,4 @@ mod tests {
         assert_eq!(d.width, 150)
     }
 }
+impl Engine{pub fn baseline(&mut self){self.states.clear();self.counts.clear();self.events.clear()}}

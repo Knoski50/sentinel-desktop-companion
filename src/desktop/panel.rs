@@ -4,7 +4,7 @@ const TEXT: u32 = 0xf7f6f6;
 const MUTED: u32 = 0xaaa4a6;
 const W: i32 = 698;
 const H: i32 = 476;
-unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r: i32) {
+pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r: i32) {
     let b = CreateSolidBrush(col);
     let old = SelectObject(dc, b);
     let pen = SelectObject(dc, GetStockObject(NULL_PEN));

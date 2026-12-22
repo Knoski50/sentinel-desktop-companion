@@ -1,0 +1,143 @@
+use super::*;
+use sentinel::dialogue::*;
+use windows_sys::Win32::System::{Power::*,Performance::*,Memory::*};
+use windows::{Networking::Connectivity::*,Media::Control::*,Win32::System::WinRT::*};
+use std::sync::mpsc::*;
+#[derive(Default)]
+struct Status{wifi:Option<String>,net:Option<bool>,media:Option<bool>}
+struct Worker{tx:SyncSender<u64>,rx:Receiver<(u64,Status)>}
+impl Worker{
+fn new(h:usize)->Self{
+let(tx,rx)=sync_channel(1);let(send,recv)=channel();
+std::thread::spawn(move||unsafe{
+if RoInitialize(RO_INIT_MULTITHREADED).is_err(){return}
+let token=NetworkInformation::NetworkStatusChanged(&NetworkStatusChangedEventHandler::new(move |_|{PostMessageW(h as HWND,WM_APP+4,0,0);Ok(())})).ok();
+let manager=GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|a|a.get()).ok();
+while let Ok(epoch)=rx.recv(){
+let mut s=Status::default();
+if let Ok(profiles)=NetworkInformation::GetConnectionProfiles(){
+s.wifi=Some(String::new());s.net=Some(false);
+for p in profiles{if let Ok(level)=p.GetNetworkConnectivityLevel(){
+if level==NetworkConnectivityLevel::InternetAccess{s.net=Some(true)}
+if level!=NetworkConnectivityLevel::None&&p.IsWlanConnectionProfile().unwrap_or(false){s.wifi=p.ProfileName().ok().map(|n|n.to_string())}
+}}}
+if let Some(m)=&manager{s.media=Some(m.GetCurrentSession().and_then(|s|s.GetPlaybackInfo()).and_then(|i|i.PlaybackStatus()).is_ok_and(|v|v==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing))}
+if send.send((epoch,s)).is_err(){break}
+PostMessageW(h as HWND,WM_APP+3,0,0);
+}
+if let Some(t)=token{let _=NetworkInformation::RemoveNetworkStatusChanged(t);}
+drop(manager);RoUninitialize();
+});
+Self{tx,rx:recv}
+}}
+#[derive(Default)]
+struct Gpu{query:isize,counter:isize,tried:bool}
+impl Gpu{
+unsafe fn sample(&mut self)->Option<i32>{
+if !self.tried{self.tried=true;if PdhOpenQueryW(null(),0,&mut self.query)==0{PdhAddEnglishCounterW(self.query,w!(r"\GPU Engine(*)\Utilization Percentage"),0,&mut self.counter);}}
+if self.counter==0||PdhCollectQueryData(self.query)!=0{return None}
+let(mut size,mut count)=(0,0);PdhGetFormattedCounterArrayW(self.counter,PDH_FMT_DOUBLE,&mut size,&mut count,null_mut());
+if size==0||size>2097152{return None}
+let mut buf=vec![0u64;size.div_ceil(8)as usize];let p=buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+if PdhGetFormattedCounterArrayW(self.counter,PDH_FMT_DOUBLE,&mut size,&mut count,p)!=0{return None}
+std::slice::from_raw_parts(p,count as usize).iter().filter(|i|i.FmtValue.CStatus<=1).map(|i|i.FmtValue.Anonymous.doubleValue.round()as i32).max()
+}}
+impl Drop for Gpu{fn drop(&mut self){if self.query!=0{unsafe{PdhCloseQuery(self.query);}}}}
+unsafe fn gpu_temp()->Option<i32>{
+use windows_sys::Wdk::Graphics::Direct3D::*;
+let mut a:D3DKMT_OPENADAPTERFROMHDC=zeroed();a.hDc=GetDC(null_mut());if a.hDc.is_null(){return None}
+let status=D3DKMTOpenAdapterFromHdc(&mut a);ReleaseDC(null_mut(),a.hDc);if status<0{return None}
+let mut data:D3DKMT_ADAPTER_PERFDATA=zeroed();
+let mut q=D3DKMT_QUERYADAPTERINFO{hAdapter:a.hAdapter,Type:KMTQAITYPE_ADAPTERPERFDATA,pPrivateDriverData:(&mut data as *mut D3DKMT_ADAPTER_PERFDATA).cast(),PrivateDriverDataSize:size_of_val(&data)as _};
+let result=D3DKMTQueryAdapterInfo(&mut q);D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER{hAdapter:a.hAdapter});
+(result>=0&&(10..=1300).contains(&data.Temperature)).then_some((data.Temperature/10)as i32)
+}
+// Optional read-only snapshot from a running Core Temp provider.
+unsafe fn cpu_temp()->Option<i32>{
+#[repr(C)]struct Snapshot{loads:[u32;256],tj:[u32;128],cores:u32,sockets:u32,temperature:[f32;256],clocks:[f32;4],name:[u8;100],fahrenheit:u8,delta:u8}
+let mapping=OpenFileMappingW(FILE_MAP_READ,0,w!("CoreTempMappingObject"));if mapping.is_null(){return None}
+let view=MapViewOfFile(mapping,FILE_MAP_READ,0,0,size_of::<Snapshot>());CloseHandle(mapping);
+if view.Value.is_null(){return None}
+let data=read_volatile(view.Value.cast::<Snapshot>());UnmapViewOfFile(view);
+if data.fahrenheit!=0||data.delta!=0||data.sockets!=1||!(1..=256).contains(&data.cores){return None}
+data.temperature[..data.cores as usize].iter().copied().filter(|v|(1.0..=130.0).contains(v)).reduce(f32::max).map(|n|n.round()as i32)
+}
+unsafe fn power(e:&mut Engine,o:&Options)->Option<i32>{
+let mut plan=null_mut();
+if PowerGetActiveScheme(null_mut(),&mut plan)==0&&!plan.is_null(){
+let mut name=[0u16;128];let mut size=256;
+if PowerReadFriendlyName(null_mut(),plan,null(),null(),name.as_mut_ptr().cast(),&mut size)==0{e.edge("plan",String::from_utf16_lossy(&name).trim_end_matches('\0').to_owned(),"plan")}
+LocalFree(plan.cast());}
+if let Some(f)=GetProcAddress(GetModuleHandleW(w!("powrprof.dll")),c"PowerGetEffectiveOverlayScheme".as_ptr().cast()){
+let get:unsafe extern "system" fn(*mut windows_sys::core::GUID)->u32=transmute(f);
+let mut id=zeroed();if get(&mut id)==0{
+let mode=match id.data1{0=>"Balanced",0xdede0223=>"Best performance",0x961cc777=>"Best efficiency",_=>"Custom"};
+e.edge("mode",mode.into(),"mode")}}
+let mut p:SYSTEM_POWER_STATUS=zeroed();if GetSystemPowerStatus(&mut p)==0{return None}
+if p.ACLineStatus<2{e.edge("ac",p.ACLineStatus.to_string(),if p.ACLineStatus==1{"plug"}else{"unplug"})}
+e.edge("saving",p.SystemStatusFlag.to_string(),if p.SystemStatusFlag==1{"mode"}else{""});
+if let Some(("mode",v))=e.events.last_mut(){if v=="1"{*v="Energy saver".into()}}
+let value=(p.BatteryLifePercent<=100).then_some(p.BatteryLifePercent as i32);
+let low=value.is_some_and(|v|v<=o.get("Battery %"))&&p.ACLineStatus==0;
+e.edge("low",low.to_string(),if low{"low"}else{""});
+if let Some(("low",v))=e.events.last_mut(){*v=format!("{}%",p.BatteryLifePercent)}
+value
+}
+#[derive(Default)]
+pub struct Monitor{
+worker:Option<Worker>,epoch:u64,prev:Option<(u64,u64)>,gpu:Gpu,next:u64,sensors:u64,network:u64,power_due:u64,idle:u64,
+pub readings:[Option<i32>;6],pub available:[bool;3],pub changed:bool
+}
+impl Monitor{
+pub unsafe fn register(h:HWND)->HDEVNOTIFY{
+let mut filter:DEV_BROADCAST_DEVICEINTERFACE_W=zeroed();filter.dbcc_size=size_of_val(&filter)as _;filter.dbcc_devicetype=5;filter.dbcc_classguid=windows_sys::core::GUID::from_u128(0xa5dcbf10_6530_11d2_901f_00c04fb951ed);
+RegisterDeviceNotificationW(h,(&filter as *const DEV_BROADCAST_DEVICEINTERFACE_W).cast(),0)
+}
+pub fn notice(&mut self,m:&MSG,now:u64,e:&mut Engine){
+if m.message==WM_APP+4{self.network=now+1500;self.epoch+=1}
+if m.message!=WM_APP+5{return}
+match m.wParam as u32{
+WM_DEVICECHANGE=>match m.lParam as u32{DBT_DEVICEARRIVAL=>e.events.push(("usb_in",String::new())),DBT_DEVICEREMOVECOMPLETE=>e.events.push(("usb_out",String::new())),_=>{}},
+WM_POWERBROADCAST=>{self.power_due=now+1500;match m.lParam as u32{PBT_APMSUSPEND=>e.events.push(("sleep",String::new())),PBT_APMRESUMEAUTOMATIC=>{self.next=0;e.events.push(("wake",String::new()))},_=>{}}},_=>{}}
+}
+pub unsafe fn poll(&mut self,h:HWND,e:&mut Engine,o:&Options,m:Mode,now:u64,ram:u32){
+self.changed=false;
+if !o.on("Monitoring")||m.hidden{if self.worker.is_some(){*self=Self::default();*e=Engine::new(now)}return}
+let worker=self.worker.get_or_insert_with(||Worker::new(h as usize));
+let slow=m.high||m.full&&!o.on("Fullscreen warnings")&&!o.on("Fullscreen dialogue");
+let interval=if slow{30000}else{o.get("Sample seconds")as u64*1000};
+if now>=self.network{let _=worker.tx.try_send(self.epoch);self.network=now+interval;}
+while let Ok((epoch,v))=worker.rx.try_recv(){if epoch!=self.epoch{continue}
+self.available=[v.wifi.is_some(),v.net.is_some(),v.media.is_some()];
+if let Some(name)=v.wifi{e.wifi(name)}
+if let Some(a)=v.net{e.edge("net",a.to_string(),if a{"online"}else{"offline"})}
+if let Some(a)=v.media{e.edge("media",a.to_string(),if a{"music"}else{"pause"})}
+self.changed=true;}
+if now>=self.power_due{self.readings[5]=power(e,o);self.power_due=now+interval;self.changed=true;}
+if now>=self.next{
+self.next=now+interval;self.changed=true;
+let mut t:[FILETIME;3]=zeroed();if GetSystemTimes(&mut t[0],&mut t[1],&mut t[2])!=0{
+let [idle,k,u]=t.map(|t|(t.dwHighDateTime as u64)<<32|t.dwLowDateTime as u64);
+if let Some((i,n))=self.prev.replace((idle,k+u)){self.readings[0]=Some((100.-100.*idle.saturating_sub(i)as f64/(k+u).saturating_sub(n).max(1)as f64).clamp(0.,100.).round()as i32)}}
+self.readings[1]=Some(ram as i32);self.readings[2]=self.gpu.sample();
+for (i,k) in ["cpu","ram","gpu"].into_iter().enumerate(){e.warning(k,self.readings[i],o.get(ROWS[i+1].0),"%")}
+let mut li=LASTINPUTINFO{cbSize:size_of::<LASTINPUTINFO>()as _,dwTime:0};
+if GetLastInputInfo(&mut li)!=0{
+let elapsed=GetTickCount().wrapping_sub(li.dwTime)as u64;
+if elapsed<o.get("Idle minutes")as u64*60000{self.idle=0}else if now>=self.idle{if self.idle!=0||now>self.epoch&&elapsed<o.get("Idle minutes")as u64*60000+interval{e.events.push(("idle",String::new()))}self.idle=now+900000+now%300000;}}
+let mut t=zeroed();GetLocalTime(&mut t);let hour=t.wHour;
+e.edge("clock",hour.to_string(),match hour{23=>"night",7=>"morning",_=>""});
+}
+if now>=self.sensors{
+self.sensors=now+if slow{60000}else{o.get("Sensor seconds")as u64*1000};
+self.readings[3]=cpu_temp();self.readings[4]=gpu_temp();self.changed=true;
+for (i,k) in [(3,"cpu_hot"),(4,"gpu_hot")]{e.warning(k,self.readings[i],o.get(ROWS[i+1].0)," °C")}
+}
+}
+}
+impl Monitor{
+pub fn reset(&mut self,now:u64,e:&mut Engine){
+ self.epoch+=1;self.next=0;self.power_due=0;self.network=0;self.sensors=0;self.idle=0;
+ e.baseline();self.prev=None;let _=now;
+}
+}
