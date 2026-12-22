@@ -1,10 +1,42 @@
-# Sentinel Desktop Companion
+# Sentinel • Emblem edition
 
-Sentinel is a lightweight, offline desktop companion for Windows 10 and 11. The project uses Rust and native Windows APIs.
+A stationary notification-area companion for x64 Windows 10 and 11. Runs offline as one unsigned executable. No installer, admin privileges, account or additional runtime required.
 
-## Phase 1 goals
+![Sentinel settings and desktop emblem under Wine](docs/preview.png)
 
-- Keep the character in a user-defined position across restarts.
-- Support transparent sprite packs, local dialogue and manual interactions.
-- Reduce animation and monitoring overhead during games and under memory pressure.
-- Provide tray controls, settings and local performance diagnostics.
+## Use
+
+Download the repository ZIP, extract it, and run **dist/Sentinel.exe**. The embedded logo starts near the bottom right of the primary work area. Drag to reposition. Left-click the notification-area icon for settings. Right-click the icon or emblem for settings, visibility, click-through, return to primary display and exit. Windows may put the icon under hidden icons. Starting with `--settings` opens the panel on first launch. Only one instance runs per user session.
+
+The charcoal panel is created on demand. Drag its header, adjust sliders and switches, and close with ×. Preview width is capped to fit. The default white mark is 120 physical pixels wide plus transparent padding. A six-second pulse and a light sweep every third cycle affect only the glow. Speed is a percentage of the default rate.
+
+Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](settings.schema.json). Position is the top-left of the padded window in virtual desktop coordinates. Reset restores defaults while keeping position. The startup switch registers the quoted executable path under the current user's Windows Run key. Disable startup before moving or deleting the executable. Exit before manually editing settings.
+
+## Build
+
+Install stable x64 Rust via rustup and Visual Studio Build Tools with the C++ desktop workload and Windows SDK. Run these commands in PowerShell from the repository root.
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+cargo fetch --locked
+./build.ps1
+```
+
+The packaged EXE was cross-compiled with Rust 1.88 and MinGW-w64 GCC 14 POSIX on Linux. To reproduce that target, install the x86_64-w64-mingw32-gcc linker and run the following.
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+cargo fetch --locked
+cargo test --release --locked --offline
+cargo build --release --locked --offline --target x86_64-pc-windows-gnu
+```
+
+The build uses png to convert assets/emblem.png to two coverage masks. The application uses serde and serde_json for preferences, and windows-sys for Win32. Cargo.lock records transitive dependencies. Runtime networking, telemetry, injection and graphics hooks are absent.
+
+## Implementation and asset provenance
+
+src/lib.rs separates visual sampling from mode selection. src/desktop.rs owns the native message loop, reusable premultiplied BGRA surface, adaptive timers, tray and window lifecycle. src/desktop/panel.rs owns temporary settings resources. The renderer uses UpdateLayeredWindow and GDI. This small overlay avoids a dedicated graphics device. There is no Direct2D or DirectComposition backend in this build.
+
+The PNG is a transparent adaptation generated from the supplied ROG image visible in chat. The original JPEG or PNG was unavailable as a file and is absent from this repository. The shape and glow may differ slightly. The asset is embedded at build time. ASUS and ROG marks belong to their owners. No affiliation is implied.
+
+See [measurements and limitations](docs/performance.md).

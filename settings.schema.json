@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Sentinel emblem preferences",
+  "type":"object",
+  "properties":{
+    "pos":{"type":["array","null"],"items":{"type":"integer","minimum":-1000000,"maximum":1000000},"minItems":2,"maxItems":2,"default":null},
+    "width":{"type":"integer","minimum":50,"maximum":300,"default":120},
+    "brightness":{"type":"integer","minimum":10,"maximum":100,"default":100},
+    "glow":{"type":"integer","minimum":0,"maximum":100,"default":85},
+    "speed":{"type":"integer","minimum":25,"maximum":200,"default":100},
+    "animate":{"type":"boolean","default":true},
+    "top":{"type":"boolean","default":true},
+    "pass":{"type":"boolean","default":false},
+    "fullscreen":{"type":"integer","enum":[0,1,2],"description":"0 animated, 1 static, 2 hidden","default":0},
+    "startup":{"type":"boolean","default":false},
+    "visible":{"type":"boolean","default":true}
+  }
+}
