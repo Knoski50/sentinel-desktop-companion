@@ -1,7 +1,9 @@
+pub mod dialogue;
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub awareness: dialogue::Options,
     pub pos: Option<(i32, i32)>,
     pub width: i32,
     pub brightness: i32,
@@ -17,6 +19,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            awareness: Default::default(),
             pos: None,
             width: 120,
             brightness: 100,
