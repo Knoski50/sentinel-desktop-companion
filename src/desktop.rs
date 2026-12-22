@@ -1,0 +1,443 @@
+use sentinel::*;
+use std::{fs, mem::*, path::PathBuf, ptr::*};
+use windows_sys::{
+    core::w,
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        System::{LibraryLoader::*, Registry::*, SystemInformation::*, Threading::*},
+        UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+    },
+};
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+fn file() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
+        .join("Sentinel")
+        .join("emblem.json")
+}
+fn save(c: &Config) {
+    let f = file();
+    let _ = fs::create_dir_all(f.parent().unwrap());
+    let tmp = f.with_extension("tmp");
+    if fs::write(&tmp, serde_json::to_vec_pretty(c).unwrap()).is_ok() {
+        let _ = fs::rename(tmp, f);
+    }
+}
+struct Surface {
+    dc: HDC,
+    b: HBITMAP,
+    old: HGDIOBJ,
+    p: *mut u8,
+    w: i32,
+    h: i32,
+}
+impl Surface {
+    unsafe fn new(w: i32, h: i32) -> Self {
+        let dc = CreateCompatibleDC(null_mut());
+        let mut info: BITMAPINFO = zeroed();
+        let i = &mut info.bmiHeader;
+        i.biSize = size_of::<BITMAPINFOHEADER>() as _;
+        i.biWidth = w;
+        i.biHeight = -h;
+        i.biPlanes = 1;
+        i.biBitCount = 32;
+        let mut bits = null_mut();
+        let b = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        assert!(!bits.is_null() && !dc.is_null());
+        Self {
+            dc,
+            b,
+            old: SelectObject(dc, b),
+            p: bits.cast(),
+            w,
+            h,
+        }
+    }
+    unsafe fn bytes(&mut self) -> &mut [u8] {
+        std::slice::from_raw_parts_mut(self.p, (self.w * self.h * 4) as usize)
+    }
+    unsafe fn present(&self, h: HWND, x: i32, y: i32) {
+        UpdateLayeredWindow(
+            h,
+            null_mut(),
+            &POINT { x, y },
+            &SIZE {
+                cx: self.w,
+                cy: self.h,
+            },
+            self.dc,
+            &POINT { x: 0, y: 0 },
+            0,
+            &blend(),
+            ULW_ALPHA,
+        );
+    }
+}
+fn blend() -> BLENDFUNCTION {
+    BLENDFUNCTION {
+        BlendOp: 0,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: 1,
+    }
+}
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.b);
+            DeleteDC(self.dc);
+        }
+    }
+}
+unsafe fn fullscreen() -> bool {
+    let h = GetForegroundWindow();
+    if h.is_null() || h == GetDesktopWindow() || h == GetShellWindow() || IsIconic(h) != 0 {
+        return false;
+    }
+    let mut name = [0; 80];
+    let n = GetClassNameW(h, name.as_mut_ptr(), 80);
+    if matches!(
+        String::from_utf16_lossy(&name[..n as usize]).as_str(),
+        "WorkerW" | "Progman" | "Shell_TrayWnd" | "SentinelEmblem"
+    ) {
+        return false;
+    }
+    let mut m: MONITORINFO = zeroed();
+    m.cbSize = size_of_val(&m) as _;
+    let mut r = zeroed();
+    if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) == 0
+        || GetWindowRect(h, &mut r) == 0
+    {
+        return false;
+    }
+    let a = m.rcMonitor;
+    r.left <= a.left
+        && r.right >= a.right
+        && r.top <= a.top
+        && r.bottom >= a.bottom
+        && (IsZoomed(h) == 0 || GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION)
+}
+const BASE: u32 = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
+        WM_APP | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_CLOSE => {
+            PostMessageW(h, WM_APP + 1, m as usize, l);
+            0
+        }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+unsafe fn window(title: &str) -> HWND {
+    CreateWindowExW(
+        BASE,
+        w!("SentinelEmblem"),
+        wide(title).as_ptr(),
+        WS_POPUP,
+        0,
+        0,
+        1,
+        1,
+        null_mut(),
+        null_mut(),
+        GetModuleHandleW(null()),
+        null(),
+    )
+}
+unsafe fn place(c: &mut Config) {
+    let mut r: RECT = zeroed();
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut r as *mut RECT).cast(), 0);
+    c.pos = Some((r.right - c.width * 2 - 10, r.bottom - c.width - 15))
+}
+unsafe fn startup(on: bool) -> bool {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    let name = w!("SentinelEmblem");
+    if !on {
+        return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name), 0 | 2);
+    }
+    let Ok(path) = std::env::current_exe() else {
+        return false;
+    };
+    let data = wide(&format!("\"{}\"", path.display()));
+    RegSetKeyValueW(
+        HKEY_CURRENT_USER,
+        key,
+        name,
+        REG_SZ,
+        data.as_ptr().cast(),
+        (data.len() * 2) as _,
+    ) == 0
+}
+pub unsafe fn run() {
+    let lock = CreateMutexW(null(), 0, w!("Local\\SentinelEmblem"));
+    if lock.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
+        return;
+    }
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    let mut class: WNDCLASSW = zeroed();
+    class.hInstance = GetModuleHandleW(null());
+    class.lpszClassName = w!("SentinelEmblem");
+    class.lpfnWndProc = Some(proc);
+    class.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+    RegisterClassW(&class);
+    let h = window("Sentinel");
+    if h.is_null() {
+        return;
+    }
+    let mut c: Config = fs::read(file())
+        .ok()
+        .and_then(|v| serde_json::from_slice(&v).ok())
+        .unwrap_or_default();
+    c.clamp();
+    if c.pos.is_none() {
+        place(&mut c)
+    }
+    let mut icon = Emblem::new(22);
+    let mut bitmap = Surface::new(icon.w, icon.h);
+    icon.paint(&Config::default(), Mode::default(), 0, bitmap.bytes());
+    let mask = CreateBitmap(icon.w, icon.h, 1, 1, null());
+    let ico = CreateIconIndirect(&ICONINFO {
+        fIcon: 1,
+        xHotspot: 0,
+        yHotspot: 0,
+        hbmMask: mask,
+        hbmColor: bitmap.b,
+    });
+    DeleteObject(mask);
+    let mut tray: NOTIFYICONDATAW = zeroed();
+    tray.cbSize = size_of_val(&tray) as _;
+    tray.hWnd = h;
+    tray.uID = 1;
+    tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    tray.uCallbackMessage = WM_APP;
+    tray.hIcon = if ico.is_null() {
+        LoadIconW(null_mut(), IDI_APPLICATION)
+    } else {
+        ico
+    };
+    tray.szTip[..8].copy_from_slice(&wide("Sentinel")[..8]);
+    Shell_NotifyIconW(NIM_ADD, &tray);
+    let restart = RegisterWindowMessageW(w!("TaskbarCreated"));
+    let mut drag = None;
+    let mut dirty = true;
+    let mut mode = Mode::default();
+    let mut ram = 0;
+    let mut next = 0;
+    let mut full = fullscreen();
+    let mut logo = Emblem::new(c.width);
+    let mut surface = Surface::new(logo.w, logo.h);
+    let mut width = c.width;
+    let mut m: MSG = zeroed();
+    SetTimer(h, 1, 500, None);
+    let mut panel: Option<Panel> = None;
+    if std::env::args().any(|a| a == "--settings") {
+        panel = Some(Panel::open())
+    }
+    let mut tick = 0;
+    let mut clock = 0u64;
+    let mut prev = GetTickCount64();
+    loop {
+        let now = GetTickCount64();
+        if now >= next {
+            let mut mem: MEMORYSTATUSEX = zeroed();
+            mem.dwLength = size_of_val(&mem) as _;
+            if GlobalMemoryStatusEx(&mut mem) != 0 {
+                ram = mem.dwMemoryLoad
+            }
+            next = now + 5000;
+        }
+        let old = mode;
+        mode.update(&c, ram, full);
+        dirty |= old != mode;
+        if mode.interval > 0 {
+            clock += now - prev
+        }
+        prev = now;
+        if mode.interval != tick {
+            KillTimer(h, 2);
+            tick = mode.interval;
+            if tick > 0 {
+                SetTimer(h, 2, tick, None);
+            }
+        }
+        let (x, y) = c.pos.unwrap();
+        if dirty {
+            if width != c.width {
+                width = c.width;
+                logo = Emblem::new(width);
+                surface = Surface::new(logo.w, logo.h)
+            }
+            if (mode.full || c.pass || mode.hidden) && drag.take().is_some() {
+                ReleaseCapture();
+            }
+            SetWindowLongW(
+                h,
+                GWL_EXSTYLE,
+                (BASE
+                    | if c.pass || mode.full {
+                        WS_EX_TRANSPARENT
+                    } else {
+                        0
+                    }) as _,
+            );
+            SetWindowPos(
+                h,
+                if c.top { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            if mode.hidden {
+                ShowWindow(h, SW_HIDE);
+            }
+        }
+        if !mode.hidden && (dirty || m.message == WM_TIMER && m.wParam == 2) {
+            let changed = logo.paint(&c, mode, clock, surface.bytes());
+            if changed || dirty {
+                surface.present(h, x, y)
+            }
+            if dirty {
+                ShowWindow(h, SW_SHOWNOACTIVATE);
+            }
+        }
+        if let Some(p) = &mut panel {
+            p.draw(&c, mode, clock, dirty);
+        }
+        dirty = false;
+        if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+            break;
+        }
+        let pt = m.pt;
+        if m.message == restart {
+            Shell_NotifyIconW(NIM_ADD, &tray);
+            continue;
+        }
+        if let Some(p) = &mut panel {
+            if m.hwnd == p.h {
+                if p.handle(&m, &mut c) {
+                    panel = None
+                }
+                dirty = true;
+                continue;
+            }
+        }
+        match m.message {
+            WM_TIMER => {
+                if m.wParam == 1 {
+                    full = fullscreen();
+                }
+            }
+            WM_LBUTTONDOWN if !mode.full && !c.pass => {
+                SetCapture(h);
+                drag = Some((pt.x - x, pt.y - y));
+            }
+            WM_MOUSEMOVE if drag.is_some() => {
+                if m.wParam & 1 == 0 {
+                    drag = None;
+                    ReleaseCapture();
+                    continue;
+                }
+                let (dx, dy) = drag.unwrap();
+                c.pos = Some((pt.x - dx, pt.y - dy));
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    pt.x - dx,
+                    pt.y - dy,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            WM_LBUTTONUP => {
+                drag = None;
+                ReleaseCapture();
+                save(&c);
+            }
+            id if id == WM_APP + 1 && m.wParam != WM_APP as usize => {
+                if m.wParam == WM_CLOSE as usize {
+                    break;
+                }
+                dirty = true
+            }
+            id if id == WM_APP || id == WM_APP + 1 || id == WM_RBUTTONUP || id == WM_CLOSE => {
+                if id == WM_CLOSE {
+                    break;
+                }
+                let action = if id == WM_RBUTTONUP {
+                    WM_RBUTTONUP
+                } else {
+                    m.lParam as u32
+                };
+                let selection = if action == WM_LBUTTONUP {
+                    1
+                } else if action == WM_RBUTTONUP {
+                    let menu = CreatePopupMenu();
+                    for (i, label) in [
+                        "Settings",
+                        if c.visible { "Hide" } else { "Show" },
+                        "Click-through",
+                        "Move to primary display",
+                        "Exit",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        AppendMenuW(
+                            menu,
+                            if i == 2 && c.pass { MF_CHECKED } else { 0 },
+                            i + 1,
+                            wide(label).as_ptr(),
+                        );
+                    }
+                    let mut p = zeroed();
+                    GetCursorPos(&mut p);
+                    let id = TrackPopupMenu(
+                        menu,
+                        TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                        p.x,
+                        p.y,
+                        0,
+                        h,
+                        null(),
+                    );
+                    DestroyMenu(menu);
+                    id
+                } else {
+                    continue;
+                };
+                match selection {
+                    1 => {
+                        if panel.is_none() {
+                            panel = Some(Panel::open())
+                        }
+                    }
+                    2 => c.visible = !c.visible,
+                    3 => c.pass = !c.pass,
+                    4 => place(&mut c),
+                    5 => break,
+                    _ => continue,
+                }
+                dirty = true;
+                save(&c);
+            }
+            _ => {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+    }
+    save(&c);
+    drop(panel);
+    Shell_NotifyIconW(NIM_DELETE, &tray);
+    DestroyIcon(ico);
+    DestroyWindow(h);
+    CloseHandle(lock);
+}
+mod panel;
+use panel::Panel;
