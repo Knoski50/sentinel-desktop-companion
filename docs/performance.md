@@ -1,3 +1,17 @@
+# Seasonal rendering • development build
+
+Run `cargo run --locked --release --example season_cost` on the host. Results below are median microseconds per simulated frame on the Linux x86-64 development host with a two-CPU quota. The harness uses the release Rust renderer, default 120 px Crimson emblem and 24 fps timestamps. Each of 11 batches runs 20 five-second cycles (2,400 frames) without sleeping. The baseline uses the same emblem and timestamps. Burst timing includes tile construction, draw, pixel restoration and dropping the burst, but excludes Windows presentation.
+
+| Effect | 16 particles | Extra vs baseline | 24 particles | Extra vs baseline |
+|---|---:|---:|---:|---:|
+| No burst | 34.99 | — | 38.34 | — |
+| Winter | 119.14 | 84.15 | 151.17 | 112.83 |
+| Spring | 117.67 | 82.68 | 145.88 | 107.54 |
+| Summer | 106.87 | 71.88 | 150.04 | 111.70 |
+| Autumn | 120.98 | 85.99 | 141.71 | 103.37 |
+
+These are short host-side timings, not Windows process CPU percentages or GPU measurements. While particles are visible, Windows receives a frame even if the underlying glow is unchanged. A final clean frame removes the last particles. When inactive there is no burst allocation or particle draw. The existing animation timer remains the only frame source. Native gaming frame times and DWM costs need separate testing.
+
 # 0.3.2 performance report
 
 The user observed about 5 MB at idle and 8 MB with settings open on the previous native Windows build. CPU and GPU showed no noticeable activity in Task Manager. These snapshots do not measure sustained usage or establish 0.3.2 results. The user also confirmed working updates, AC projection and commands on that system.

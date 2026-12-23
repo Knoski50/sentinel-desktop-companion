@@ -28,6 +28,8 @@ directory = pack("<3H",0,1,len(sizes))
 data = b""
 for n in sizes:
     img = art.resize((n,n),Image.Resampling.LANCZOS)
+    if n == 256:
+        img.save("assets/Sentinel.png")
     rgba = img.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
     mask = rgba.getchannel("A").point(lambda a: 255 if a==0 else 0,mode="1")
     bits = mask.tobytes()

@@ -17,3 +17,9 @@ Winter mixes six-point snow with sparkles. Spring rotates pink petals. Summer se
 The editable source is assets/Sentinel.svg. Run python tools/icon.py from the repository root on Linux with Pillow, cairo and librsvg to regenerate assets/Sentinel.ico. Regeneration is optional. The checked-in seven-image ICO uses 32-bit DIBs with alpha and AND masks. The x64 GNU build requires MinGW windres. The MSVC build uses Windows SDK rc.exe. NSIS embeds the same file. These tools are not installed with Sentinel.
 
 The season module separates the style (two cached alpha tiles, palette and motion parameters) from particle state and compositing. Future packs can supply validated style data. There is no arbitrary code or particle pack importer in this build. One temporary burst borrows the emblem timer and restores touched BGRA pixels in reverse order after presentation. No new service, network request, graphics library, worker or timer is required.
+
+## Preview and controls
+
+![Four sample frames from the Rust particle renderer at 220 px](seasonal-preview.png)
+
+[Appearance controls under Wine](ui/seasonal-wine.png) · [Benchmark results](performance.md)
