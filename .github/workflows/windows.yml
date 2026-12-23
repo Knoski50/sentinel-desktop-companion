@@ -1,0 +1,61 @@
+name: Windows
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and ($env:GITHUB_REF_NAME -cne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+$')) {throw 'Unexpected tag'}
+          ./build.ps1
+          ./tools/Test-Update.ps1
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" setup.nsi
+          if ($LASTEXITCODE) {throw 'Installer failed'}
+          ./tools/Test-Install.ps1
+          git archive --format=zip -o dist/Sentinel-Source.zip HEAD -- . ':!dist'
+          if ($LASTEXITCODE) {throw 'Archive failed'}
+          Compress-Archive dist/Sentinel.exe -DestinationPath dist/Sentinel-Portable-x64.zip -Force
+          Push-Location dist
+          @('Sentinel-Setup-x64.exe','Sentinel-Portable-x64.zip','Sentinel-Source.zip') | ForEach-Object {
+            (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower() + '  ' + $_
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+          Pop-Location
+          Copy-Item CHANGELOG.md dist/notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dist/Sentinel-Setup-x64.exe
+            dist/Sentinel-Portable-x64.zip
+            dist/Sentinel-Source.zip
+            dist/SHA256SUMS.txt
+            dist/notes.md
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    environment: production
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" --verify-tag --repo "$env:GITHUB_REPOSITORY" --notes-file notes.md Sentinel-Setup-x64.exe Sentinel-Portable-x64.zip Sentinel-Source.zip SHA256SUMS.txt
