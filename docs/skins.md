@@ -1,6 +1,6 @@
 # Creating a Sentinel skin
 
-Open Settings once to create `%LOCALAPPDATA%\Sentinel\Import`. Extract the example archive. Copy **folders** Jade and Midnight into Import. Each immediate child needs its own skin.json. In Appearance or Dialogue, click **Import folders**. Pick a thumbnail. Custom skins can be removed by selecting them and choosing **Remove selected**. The import source stays intact. Remove that source if you do not want to reimport it later.
+Open Settings once to create `%LOCALAPPDATA%\Sentinel\Import`. Extract the example archive. Copy **folders** Jade and Midnight into Import. Each immediate child needs its own skin.json. In Appearance or Dialogue, click **Import folders or ZIP**. Pick a thumbnail. Custom skins can be removed by selecting them and choosing **Remove selected**. Alternatively place one flat ZIP per skin in Import. See [package limits](companion.md). The import source stays intact. Remove that source if you do not want to reimport it later.
 
 The installed library is `%LOCALAPPDATA%\Sentinel\skins\<id>`. Import scans up to 32 input folders at a time. The gallery scans up to 64 installed folders. Unique IDs are shared between both types. Duplicate IDs, reserved built-ins, unsupported versions, unexpected fields, nested directories, links, reparse points and extra files are rejected. To revise a skin, change its ID or remove its old copy first. If an active package disappears, restart to restore Crimson or ROG Tactical.
 

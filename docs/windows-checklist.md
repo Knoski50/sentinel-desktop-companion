@@ -41,4 +41,14 @@ Each label describes a manually prepared scenario. The script waits five seconds
 - [ ] Open all eight pages at 100, 125, 150 and 200 percent. Drag continuously between mixed-DPI monitors and resize to 710 × 516. Confirm reflow, scroll, movement and saved geometry on restart.
 - [ ] Compare Crimson with 0.2.2. Switch all four emblems and dialogue styles, then change personality. Check readability, animation, Silent behavior, click-through, foreground protection and recovery.
 - [ ] Import both sample folders. Try duplicate imports, malformed PNGs, oversized input and extra files. Remove a custom skin and confirm built-ins remain. Check fallback after deleting a selected package with Sentinel closed.
-- [ ] Repeat opening and closing the gallery. Compare GDI handle counts and working set after closing. Verify idle CPU and GPU on physical hardware. Verify public and private update paths against an authorized test release.
+- [ ] Repeat opening and closing the gallery. Compare GDI handle counts and working set after closing. Verify idle CPU and GPU on physical hardware. Verify anonymous stable update discovery.
+
+## 0.3.1 physical verification pending
+
+- [ ] Back up the entire local folder. Check anonymous release discovery, cancel a download, test interruption and recovery in disposable installed and portable copies. Verify retained files and no helper left after completion.
+- [ ] Inspect all eleven pages at 100–200% DPI. Create, preview, export and reimport a personality. Reject duplicates and unsafe archives. Check retention, clear and restart with persistence off.
+- [ ] Exercise once, daily, weekdays, interval, missed wake, DST and manual clock edits. Snooze and dismiss. Check fullscreen opt-in and Silent suppression.
+- [ ] With a safe internal display and Win+P available, manually test each supported topology. Test unavailable external output, attached but unpowered display, and redundant requests. Record actual topology after failure.
+- [ ] First use harmless Show actions. Enable both AC templates and master. Unplug for two seconds and reverse. Confirm cancellation. Then hold each state beyond three seconds and check one action per stable transition. Repeat in Silent with Monitoring off. Disable master and each individual switch during waits. Re-enable and check for replay.
+- [ ] Confirm unavailable sensor suspension, hotkey conflicts and emergency stop. Test benign launches, disabled command rejection, timeout, overlap prevention and clean exit. Inspect history for argument leakage.
+- [ ] Compare desktop, idle rules, pending action, reminder, pulse, open settings and Silent with AC rules using the process sampler and native GPU counters.

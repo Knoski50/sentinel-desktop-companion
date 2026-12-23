@@ -1,3 +1,24 @@
+# 0.3.1 compatibility measurements
+
+Windows x64 GNU release candidates on Linux with Wine and Xvfb at 1600 × 1000, 96 DPI. Same two-CPU quota, manual updates and default 120 px Crimson. Each fresh process warmed up for two seconds, with 1.2 extra seconds for scheduled cases. Eight half-second Linux /proc samples per run. CPU is process CPU time divided by elapsed time and two CPUs. RSS is mean Linux resident memory. [Raw output](wine-031.txt).
+
+| Case | CPU % of quota | RSS MiB |
+|---|---:|---:|
+| 0.3.0 desktop | 1.00 | 23.63 |
+| 0.3.1 desktop, automation off | 0.75 | 24.52 |
+| 0.3.1 idle AC rule | 0.75 | 24.30 |
+| 0.3.1 pending 30 s Show action, Silent | 0.00 | 23.23 |
+| 0.3.1 reminder and speech | 1.25 | 24.45 |
+| 0.3.1 same with 5 s reaction | 1.12 | 24.63 |
+| 0.3.0 Silent | 0.00 | 22.35 |
+| 0.3.1 Silent with AC automation | 0.00 | 23.15 |
+| 0.3.0 Overview open | 2.75 | 29.08 |
+| 0.3.1 Overview open | 3.00 | 29.81 |
+
+All other cases closed settings. Reminder cases also scheduled a delayed Show rule. The pending window ended before execution. Wine history confirmed delivery and suppression. A separate test ran a delayed Balanced profile action after a reminder and verified editing through a Win32 EDIT field. No display or command actions were executed. Measurements precede final sidebar icon, availability and scheduler refinements. Short samples resolve approximately 0.125 percentage points, so zero indicates no observed ticks and differences do not establish a speedup. Wine server and desktop composition costs are excluded.
+
+Native laptop CPU, GPU, memory, sleep behavior, hardware notifications, projection and game frame times remain unverified. Run tools/Measure-Sentinel.ps1 on Windows for at least 120 seconds per steady state. Record the version, profile, settings visibility, trigger state and display configuration. Repeat short reaction trials separately.
+
 # 0.3.0 candidate performance
 
 Release x64 Windows GNU executable under Wine on Debian Linux, Xvfb 2200 × 1500 at 96 DPI, 120 px Crimson, two-CPU quota. Each fresh process warmed up for two seconds plus two extra for the borderless test. Nine one-second Linux /proc samples per scenario. Mean process RSS and CPU time divided by elapsed wall time and two CPUs. The settings case used Overview at 960 × 640. Other cases closed settings. No update download was measured. [Raw output](wine-measurements.txt).

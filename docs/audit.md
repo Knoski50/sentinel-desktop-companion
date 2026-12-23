@@ -1,3 +1,13 @@
+# 0.3.1 dependency and activity changes
+
+Comparison of GNU x64 PE imports with the 0.3.0 binary using objdump showed one new unique library, winhttp.dll. Kernel32 also occurs under different casing. ZIP with deflate, chrono and SHA-256 link into the executable. No new installer prerequisite, WMI polling, service, keyboard hook or persistent worker. Windows runtime module and service traces remain outstanding.
+
+The existing UI loop compares shared deadlines on the foreground heartbeat. Delayed actions can briefly arm timer 68 for a closer deadline. Reactions share the overlay clock. The hidden heartbeat uses 500 ms when rules or reminders need scheduling. Opted-in Silent AC rules retain power notifications, take initial and event-driven readings and recheck before projection. SetDisplayConfig and RegisterHotKey use Windows APIs on the existing thread. Short actions and import validation can briefly occupy that thread.
+
+A public check uses one temporary WinHTTP worker. No token lookup or subprocess for discovery. WinHTTP may use OS proxy, DNS and TLS services. A confirmed, verified install adds a temporary pipe reader and a local PowerShell helper. The helper can outlive Sentinel to perform replacement or launch NSIS. Cancellation can wait on network timeouts. User-configured Launch actions start independent apps. Explicit commands discard output and the immediate child is stopped at timeout or clean exit. Descendants are outside this guarantee. No native post-exit trace has been collected.
+
+History persistence is off initially. Rule configuration, plain-text command arguments and reminder schedules use companion.json. History stores displayed content locally when enabled. No analytics.
+
 # 0.3.0 dependency audit
 
 Compared with 0.2.2 and the [0.2.1 baseline](baseline.md). The x64 GNU PE import list is unchanged byte-for-byte as reported by objdump DLL Name lines. Runtime module enumeration on Windows remains pending. The semver Rust crate is linked statically. No renderer replacement, new Windows service, WMI query, hook, independent scheduler, driver or analytics was added. RegisterHotKey is optional. Credentials use Advapi32. Normal idle operation still has one process, one UI thread and up to one active monitoring worker, excluding OS-managed threads. Workers may overlap briefly while WinRT calls finish during profile changes.
