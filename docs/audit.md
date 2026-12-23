@@ -1,3 +1,7 @@
+# 0.3.3 dependency changes
+
+No new runtime dependencies, services, threads or timers. The existing scheduler draws one seasonal layer. Live and preview state reuse bounded buffers and cached sprites. RAM pressure sampling shares the monitor read and skips it when neither policy nor monitoring needs it. CI downloads the previous public installer and verifies its pinned SHA-256 before upgrade testing.
+
 # 0.3.2 dependency audit
 
 The lockfile changes only Sentinel’s version. The sorted DLL import lists from objdump on the 0.3.1 and 0.3.2 Windows GNU release binaries match. These lists establish static dependencies only. A native runtime module trace remains outstanding.

@@ -1,3 +1,10 @@
+# 0.3.3 verification
+
+- Upgrade from 0.3.2. Confirm RAM protection starts off. Check reminders, AC actions, custom commands and skins. Restart after saving custom thresholds and verify recovery below the lower limit.
+- Test both initial interaction states across two borderless games and desktop. Toggle each fullscreen restriction individually and verify the saved preference.
+- Restart Preview during fade-in, steady motion, fade-out and after completion. Change seasons mid-preview, trigger dialogue and check the breathing phase. Compare both retrigger policies, Silent and static.
+- Record sustained native CPU, private memory and GDI handles across 100 full previews, then close settings and check recovery.
+
 # Windows 10 and 11 verification sheet
 
 Record version, commit, OS build, laptop model, CPU and logical count, GPU and driver, display layout and scale, battery level, firmware profile, power plan and settings. Record actual state, event, decision, displayed text and pass, fail or unavailable for each row. Run as a standard user. Back up emblem.json with Sentinel closed. Restore preferences after testing.

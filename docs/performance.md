@@ -1,3 +1,23 @@
+# 0.3.3 compatibility benchmark
+
+Wine, Xvfb 1600 × 1000, GNU release, two CPU quota. Sentinel process CPU normalized to two CPUs, Linux RSS sampled every 250 ms. These short windows include UI input during the click test. They exclude separate Wine processes.
+
+| Scenario | Seconds | CPU % | Mean RSS MiB |
+|---|---:|---:|---:|
+| Previous main 71133e2 desktop | 6 | 1.00 | 24.46 |
+| Desktop | 6 | 1.00 | 24.70 |
+| Borderless test window | 8 | 0.50 | 24.70 |
+| Silent | 6 | 0.00 | 23.48 |
+| Overview | 6 | 2.91 | 30.46 |
+| Seasonal page idle | 4 | 0.87 | 30.91 |
+| Playing | 4 | 1.50 | 30.91 |
+| 100 rapid preview clicks | 16 | 7.71 | 30.91 |
+| Six seconds after clicks stopped | 10 | 0.90 | 30.91 |
+
+Separate Rust tests replayed 100 complete cycles with buffer reuse and pixel restoration checks. Neither test establishes long-term Windows stability. User Windows snapshots of about 6 MB idle and 9 MB with settings, with CPU and GPU rounding to zero, are historical observations. Native sustained load, GPU and game frame times remain unmeasured.
+
+## Historical results
+
 # Seasonal rendering • development build
 
 Run `cargo run --locked --release --example season_cost` on the host. Results below are median microseconds per simulated frame on the Linux x86-64 development host with a two-CPU quota. The harness uses the release Rust renderer, default 120 px Crimson emblem and 24 fps timestamps. Each of 11 batches runs 20 five-second cycles (2,400 frames) without sleeping. The baseline uses the same emblem and timestamps. Burst timing includes tile construction, draw, pixel restoration and dropping the burst, but excludes Windows presentation.

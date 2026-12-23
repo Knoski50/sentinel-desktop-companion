@@ -1,4 +1,4 @@
-# Companion controls in 0.3.2
+# Companion controls in 0.3.3
 
 Open Sentinel from the tray. Scroll with the wheel. Select a text field, type, then press Enter to save or Esc to cancel. The new pages use the existing native settings window.
 
@@ -8,7 +8,7 @@ History starts in memory with a 500-entry, 14-day limit. Adjust between 50 and 5
 
 Files live under `%LOCALAPPDATA%\Sentinel`. Dialogue and reminders can include names, Wi-Fi information and other personal text. Keep sensitive information out of message templates and arguments. History records action types, rule numbers and results without command arguments or command output. Event log in Diagnostics is separate.
 
-Appearance → Event reactions controls each pulse independently. Choose six hexadecimal RGB digits, intensity and duration. Manual is the action pulse. Pulses borrow the existing animation clock in Active and legacy Balanced. Static, Eco, Silent, hidden, fullscreen and memory-saving states suppress them. Diagnostic simulations never execute automation.
+Appearance → Event reactions controls each pulse independently. Choose six hexadecimal RGB digits, intensity and duration. Manual is the action pulse. Pulses have their own start times in Active and legacy Balanced. Static, Eco, Silent, hidden, fullscreen and selected RAM restrictions suppress them. Diagnostic simulations never execute automation.
 
 ## Personality packs
 
@@ -41,7 +41,7 @@ Use event keys shown in the editor. A missing reading can show Unavailable. Keep
 
 Add a reminder, set name, message and local date using YYYY-MM-DD HH:MM, then enable. An empty weekday field and zero interval mean once. Use 1234567 for daily, 135 for Monday, Wednesday and Friday, or a positive interval in minutes. Setting a nonzero interval replaces the weekday selection. Check the first date after editing weekdays. A past due date fires on enable. The next time appears in the list. Open Reminders to dismiss or snooze the latest delivered reminder for five minutes.
 
-The scheduler coalesces missed occurrences and presents at most one bubble from a due batch. Silent, hidden and memory protection suppress delivery. Fullscreen requires explicit permission. Suppressed occurrences advance without replay. A reminder trigger can run automation even when its bubble is suppressed. Sentinel must be running for timely delivery. It does not wake Windows. Local time uses the first occurrence of an ambiguous time and skips nonexistent repeating wall times.
+The scheduler coalesces missed occurrences and presents at most one bubble from a due batch. Silent, hidden and optional reminder protection suppress delivery. Fullscreen requires explicit permission. Suppressed occurrences advance without replay. A reminder trigger can run automation even when its bubble is suppressed. Sentinel must be running for timely delivery. It does not wake Windows. Local time uses the first occurrence of an ambiguous time and skips nonexistent repeating wall times.
 
 ## Automation
 

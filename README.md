@@ -1,4 +1,4 @@
-# Sentinel 0.3.2 • Controls and automation feedback
+# Sentinel 0.3.3 • Seasonal effects and automatic protection
 
 A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional public updates use WinHTTP without credentials. PowerShell handles the verified local installation. Read [setup and recovery](docs/release.md).
 
@@ -6,7 +6,7 @@ A stationary notification-area companion for x64 Windows 10 and 11. The unsigned
 
 ## Independent branding and seasonal effects
 
-Sentinel has its own [editable S icon](assets/Sentinel.svg). ASUS ROG artwork is an optional emblem skin. In this development build, choose Appearance → Seasonal Effects to preview snow, petals, glints or leaves and enable per-event triggers. See [controls and icon build requirements](docs/seasonal.md). These additions are newer than the tagged 0.3.2 release.
+Sentinel has its own [editable S icon](assets/Sentinel.svg). ASUS ROG artwork is an optional emblem skin. Choose Appearance → Seasonal Effects to preview snow, petals, glints or leaves and enable per-event triggers. See [controls and icon build requirements](docs/seasonal.md). These additions are newer than the tagged 0.3.3 release.
 
 ## Use
 
@@ -18,7 +18,7 @@ Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](s
 
 ## Companion features
 
-[Read the complete 0.3.2 guide](docs/Sentinel-Guide.pdf) or [download the editable Word version](docs/Sentinel-Guide.docx).
+[Read the complete 0.3.3 guide](docs/Sentinel-Guide.pdf) or [download the editable Word version](docs/Sentinel-Guide.docx).
 
 Open [History](docs/ui/history-wine.png), [Reminders](docs/ui/reminders-wine.png) or [Automation](docs/ui/automation-wine.png) directly from the sidebar. These screenshots are Wine captures. See [the companion guide](docs/companion.md) for scheduling, reaction colors, local packs, hotkeys and display safety. History persistence, automation and command execution start disabled. The AC templates require explicit opt-in and physical testing.
 
@@ -41,7 +41,7 @@ Legacy Balanced and Eco configurations and automation targets continue to run. A
 
 ![System awareness settings](docs/awareness.png)
 
-Open **Monitoring** to choose categories, thresholds and sampling. Event speech switches live on Dialogue and sensor readings on Diagnostics. Defaults are five seconds for utilization and ten seconds for temperatures. Three consecutive qualifying samples trigger CPU, GPU, RAM and thermal warnings. The fixed 80% RAM protection and 75% recovery boundary continue to work even if monitoring is disabled. The warning level is independent. With the default RAM warning at 78%, a rapid jump to 80% can enter silent mode without a message.
+Open **Monitoring** to choose categories, thresholds and sampling. Event speech switches live on Dialogue and sensor readings on Diagnostics. Defaults are five seconds for utilization and ten seconds for temperatures. Three consecutive qualifying samples trigger CPU, GPU, RAM and thermal warnings. RAM protection is off on new installs and upgrades. Use Performance → Automatic Protection to set activation and recovery, select restrictions and adjust fullscreen behavior. High memory warnings remain independent. [Details](docs/seasonal.md)
 
 Open **Dialogue** to select Gamer, Sarcastic or Professional, adjust position, opacity, text, timing and suppression, or send a local test message. See the [dialogue guide](docs/dialogue.md) for presets, event names and customization. All settings from Phase 1 are retained. Existing files without an awareness object load with defaults. Turn off Monitoring to stop the new sensor queries or Dialogue to keep readings while muting speech.
 

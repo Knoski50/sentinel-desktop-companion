@@ -8,7 +8,13 @@ Sentinel is an independent companion and automation utility. Its silver S with a
 2. Choose Automatic and your hemisphere, or select a season directly. In the Northern hemisphere December through February means winter, March through May spring, June through August summer and September through November autumn. Southern seasons shift by six months. Automatic selection reads local time when the effect starts.
 3. Adjust intensity to choose 8–24 particles. The default is 16 for five seconds. Duration ranges from 1 to 15 seconds. Preview effect works even with automatic triggers off.
 4. Turn on Enable seasonal effects and scroll to the event switches. Each enabled event can trigger a burst when its dialogue appears. Important battery, memory and thermal warnings can trigger directly even if their dialogue is muted. Diagnostics simulations use the simulated event key. Test includes greetings and custom speech. Automation status notices remain separate.
-5. A second event during a burst does not stack another effect. Preview restarts the effect. Silent, Eco, static, hidden, fullscreen and RAM-protected operation stop the pass. Missed effects are not replayed.
+5. Choose Finish current to ignore overlapping events (default) or Restart to replace the current effect. Preview always starts fresh, as does changing season during a preview. It temporarily takes visual priority over live particles and never runs automation. The five-second default fades in over 0.5 s and out over the final second. Both phases scale with duration. Static, hidden, Silent and legacy Eco prevent animation. Suppressed events do not queue.
+
+## Performance → Automatic Protection
+
+RAM protection starts off, including after upgrades. Enable it to reveal thresholds. At 80% by default the selected limits apply until usage falls below 75%. Set recovery lower than activation. Choose frame rate, dialogue except RAM alerts, seasonal effects, reaction pulses, optional monitoring, reminder bubbles and updates separately. Check the current mode on Performance. Automation and your selected profile stay intact.
+
+Fullscreen click-through, restoration of the previous interaction state and the 12 fps cap start enabled. Disabling restoration keeps click-through on after leaving a game. Ordinary speech, seasonal effects and regular optional sampling are allowed by default. Existing explicit dialogue choices carry over. Update checks still wait for desktop use.
 
 Winter mixes six-point snow with sparkles. Spring rotates pink petals. Summer sends gold light upward. Autumn drops orange and amber leaves. Effects stay inside the existing padded overlay. Tightly cropped custom artwork leaves less space around the edges. Transparent margins give best results.
 
