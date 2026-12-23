@@ -1,6 +1,6 @@
-# Sentinel 0.2.1 • System awareness and dialogue
+# Sentinel 0.2.2 • System awareness and dialogue
 
-A stationary notification-area companion for x64 Windows 10 and 11. Runs offline as one unsigned executable. No installer, admin privileges, account or additional runtime required.
+A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional GitHub updates use Windows PowerShell and require access to the private repository. Read [setup and recovery](docs/release.md).
 
 ![Sentinel settings and desktop emblem under Wine](docs/preview.png)
 
@@ -11,6 +11,19 @@ Download the repository ZIP, extract it, and run **dist/Sentinel.exe**. The embe
 The charcoal panel is created on demand. Drag its header, adjust sliders and switches, and close with ×. Preview width is capped to fit. The default white mark is 120 physical pixels wide plus transparent padding. A six-second pulse and a light sweep every third cycle affect only the glow. Speed is a percentage of the default rate.
 
 Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](settings.schema.json). Position is the top-left of the padded window in virtual desktop coordinates. Reset restores defaults while keeping position. The startup switch registers the quoted executable path under the current user's Windows Run key. Disable startup before moving or deleting the executable. Exit before manually editing settings.
+
+## Profiles
+
+Click the profile below the sidebar status to cycle, choose directly on Performance or right-click the tray. Click the shortcut control to cycle Off and Ctrl+Alt+A through Z. Registration conflicts are indicated. Drag the lower right grip to resize. The mouse wheel scrolls when the canvas exceeds the viewport. Settings use an initial DPI-based scale and retain the original logical control layout. The profile and shortcut persist across restarts.
+
+| Profile | Logo cap | Monitoring |
+| --- | --- | --- |
+| Full Awareness | 24 fps | All enabled sources, occasional standby chatter linked to idle |
+| Balanced | 12 fps | 30 s samples, 60 s temperatures, 5 s AC and native notifications |
+| Eco | 6 fps | Network, AC and battery plus protection checks |
+| Silent | static | Foreground safety and controls only |
+
+Profiles override preferences in memory. No Windows power plan or ASUS setting is changed. Fullscreen and RAM limits can reduce activity further. See the [baseline](docs/baseline.md), [final audit](docs/audit.md) and [changelog](CHANGELOG.md).
 
 ## System awareness
 
@@ -28,7 +41,7 @@ The main monitor uses GlobalMemoryStatusEx, GetSystemTimes, PDH engine counters,
 
 Open System Awareness → Sensor status → Diagnostics for live timers, registration, AC source, Windows state, most recent event batch, selection or suppression reason and the last bubble successfully rendered. Sensor age is measured since the last valid reading. “Last” indicates a historical value with no current reading. Unavailable can also mean paused or warming up. A zero logo timer means static or hidden. The network verification note refers to the project owner's report on 0.2, not an automatic test on this machine.
 
-Simulate event offers all 24 manual previews. Each uses sample text and bypasses automatic filters except hidden and fullscreen restrictions. Simulations leave real event history untouched. Event log writes uptime milliseconds, keys and decisions locally to `%LOCALAPPDATA%\Sentinel\events.log`. At 64 KiB it starts over. No network names or rendered messages are logged. Long simultaneous decisions may be clipped in the panel. Enable logging before reproducing those cases.
+Simulate event offers all 24 manual previews. Each uses sample text and bypasses automatic filters except Silent, hidden and fullscreen restrictions. Simulations leave real event history untouched. Event log writes uptime milliseconds, keys and decisions locally to `%LOCALAPPDATA%\Sentinel\events.log`. At 64 KiB it starts over. No network names or rendered messages are logged. Long simultaneous decisions may be clipped in the panel. Enable logging before reproducing those cases.
 
 See the [Windows verification checklist](docs/windows-checklist.md), [PowerShell sampler](tools/Measure-Sentinel.ps1) and [measurements](docs/performance.md).
 

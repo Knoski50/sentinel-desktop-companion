@@ -1,4 +1,21 @@
-# Sentinel 0.2.1 release measurements
+# Sentinel 0.2.2 candidate measurements
+
+Same Wine protocol as the historical report below. The test prefix had no GitHub credential. Fresh processes used default settings except the scenario change. Full Awareness was used for the settings, borderless and hidden cases. The profile series preceded a settings-only redraw optimization and updater shutdown join. Settings were then remeasured with the packaged build.
+
+| Mode | CPU % of two-CPU quota | Mean Linux RSS MiB |
+| --- | ---: | ---: |
+| Full Awareness, panel closed | 0.78 | 23.35 |
+| Balanced | 0.39 | 23.25 |
+| Eco | 0.22 | 23.06 |
+| Silent | 0.00 | 21.95 |
+| Borderless test | 0.50 | 23.32 |
+| Hidden | 0.00 | 21.64 |
+| Full Awareness, panel open | 2.55 | 32.13 |
+
+Short runs cannot establish sustained savings. The first open-panel run measured 6.27%. Limiting the preview to roughly eight updates per second and scaling only the changed area reduced that overhead. The desktop logo retains its own cadence. No CPU tick was observed in Silent or hidden during the sample. Real game performance, native Windows process metrics, GPU use and transient updater cost remain unmeasured. See [audit](audit.md) and the [native checklist](windows-checklist.md).
+
+## Archived 0.2.1 measurements
+
 
 The packaged 64-bit Windows GNU release ran under Wine 10 on Debian Linux with Xvfb at 1280 × 800. The container allowed two logical CPUs. Each scenario used a new process with a 120 px emblem, normal monitoring and settings closed. After two seconds of warm-up, nine one-second Linux /proc samples measured mean resident memory and elapsed process CPU time divided by wall time and the two-CPU quota. The monitor-sized borderless popup had two additional seconds for detection. The dialogue case used --test-dialogue with Hold seconds set to 12 so the measurement covered a visible, steady bubble. It did not benchmark continuous typing.
 
@@ -19,7 +36,7 @@ The static versus monitoring-off comparison isolated animation and presentation 
 
 ## Verification
 
-All 14 release tests passed on the host and as a Windows binary under Wine. See windows-tests.txt. A separate Wine run opened Diagnostics, enabled logging, ran a CPU preview and observed its SIM line, decision and log entry. The borderless fixture observed a visible click-through overlay. See wine-measurements.txt. The user reported network dialogue working on Windows 0.2. Charger transitions are covered by logic tests only. Use [the hardware checklist](windows-checklist.md).
+All 14 release tests passed on the host and as a Windows binary under Wine. Historical logs are in the 0.2.1 tag. A separate Wine run opened Diagnostics, enabled logging, ran a CPU preview and observed its SIM line, decision and log entry. The borderless fixture observed a visible click-through overlay.  The user reported network dialogue working on Windows 0.2. Charger transitions are covered by logic tests only. Use [the hardware checklist](windows-checklist.md).
 
 ## Limits and native checks
 

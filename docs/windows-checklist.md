@@ -28,3 +28,10 @@ From the project root with exactly one Sentinel.exe running, use Windows PowerSh
 ```
 
 Each label describes a manually prepared scenario. The script waits five seconds for switching focus and measures for 120 seconds by default. Set a 12-second hold and trigger Test dialogue near the end of the countdown for the short test. Close settings. For Borderless keep the game foreground throughout. For Static turn off Animation on the desktop. For Hidden restore animation and hide via tray. Use the same game scene with Sentinel running and exited to compare frame-time percentiles separately. Repeat at least three times. Preserve CSV files and report run-to-run variation. The script normalizes process CPU seconds by elapsed time and total logical processors. Working set includes shared resident pages. Other processes, compositor cost and GPU time are excluded.
+
+## 0.2.2 additions
+
+- [ ] Repeat the benchmark using Full, Balanced, Eco, Silent, Settings, Borderless and Hidden labels. Select each manually. Test all profiles with panel closed and open. Log GPU engines and frame times independently.
+- [ ] Compare process tree, thread count, loaded modules, GDI objects, service starts and outbound requests in Process Explorer, Resource Monitor or Windows Performance Recorder. Repeat with a check, cancellation, normal close and approved installation. Confirm no Sentinel worker or PowerShell helper survives completion.
+- [ ] Switch via tray, sidebar and Ctrl+Alt shortcut. Check conflicts, mixed DPI resizing, scroll, restart, preferences and Silent restrictions. Verify independent charger and network directions, warning priority, duplicate filtering and expiry.
+- [ ] On a disposable Windows account run setup twice with Sentinel active, check graceful close and sign-in, uninstall with both retention choices and test both update paths. Exercise no credential, expired token, missing asset, corrupt hash, interrupted transfer, full disk, declined setup, previous-file restoration and mode transitions during requests.

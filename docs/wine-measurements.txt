@@ -1,15 +1,24 @@
+
 Microsoft Windows 10.0.19043
-     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-desktop 0.8327071808342328 22.9296875
-     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-static 0.0 23.015625
-     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-bare 0.7775364557749147 21.6875
-     0xc00007 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-     0xc00005 "Sentinel dialogue": ("sentinel.exe" "sentinel.exe")  279x57+843+614  +843+614
-dialogue 0.7770851670354918 23.31640625
-     0xc00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+desktop 0.7774431492289745 23.34765625
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+balanced 0.38877387031215127 23.24609375
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+eco 0.22208748066194142 23.05859375
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+silent 0.0 21.953125
+     0xe00007 "Sentinel settings": ("sentinel.exe" "sentinel.exe")  767x602+256+99  +256+99
+     0xe00005 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+settings 6.266809634016161 32.046875
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
 overlay visible 1 transparent 1
-fullscreen 0.49983114726381744 23.3359375
-     0xc00001 "Sentinel": ("sentinel.exe" "sentinel.exe")  1x1+1030+665  +1030+665
-hidden 0.0 21.70703125
+fullscreen 0.4985831777349673 23.3203125
+     0xe00001 "Sentinel": ("sentinel.exe" "sentinel.exe")  1x1+1030+665  +1030+665
+hidden 0.0 21.640625
+Panel optimization rerun
+
+Microsoft Windows 10.0.19043
+     0xe00007 "Sentinel settings": ("sentinel.exe" "sentinel.exe")  767x602+256+99  +256+99
+     0xe00005 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+settings 2.5543347700019465 32.125

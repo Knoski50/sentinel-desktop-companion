@@ -1,7 +1,7 @@
 # Run inside Windows PowerShell 5.1 or PowerShell 7 on the test machine.
 [CmdletBinding()]
 param(
-    [ValidateSet('Desktop','Dialogue','Borderless','Static','Hidden')]
+    [ValidateSet('Desktop','Dialogue','Borderless','Static','Hidden','Full','Balanced','Eco','Silent','Settings')]
     [string]$Scenario = 'Desktop',
     [ValidateRange(1,86400)][int]$DurationSeconds = 120,
     [ValidateRange(1,3600)][int]$IntervalSeconds = 1,

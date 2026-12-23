@@ -4,4 +4,4 @@ Choose Full Awareness, Balanced, Eco or Silent from the tray or settings. Set an
 
 The Windows installer supports per-user upgrades. GitHub updates require a private repository credential and explicit installation approval. See docs/release.md for setup and recovery.
 
-This candidate is unsigned. Native Windows hardware, update and performance validation is pending.
+This candidate is unsigned. Windows CI passed build and reinstall tests. Physical hardware, live update and performance validation remain pending.
