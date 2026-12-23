@@ -1,8 +1,12 @@
 pub mod dialogue;
+pub const PROFILES: [&str; 4] = ["Full Awareness", "Balanced", "Eco", "Silent"];
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub profile: u8,
+    pub shortcut: u8,
+    pub manual_updates: bool,
     pub awareness: dialogue::Options,
     pub pos: Option<(i32, i32)>,
     pub width: i32,
@@ -19,6 +23,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            profile: 0,
+            shortcut: 0,
+            manual_updates: false,
             awareness: Default::default(),
             pos: None,
             width: 120,
@@ -36,6 +43,14 @@ impl Default for Config {
 }
 impl Config {
     pub fn clamp(&mut self) {
+        self.profile = self.profile.min(3);
+        self.shortcut = self.shortcut.min(26);
+        if let Some(v) = self.awareness.0.remove("Quiet seconds") {
+            self.awareness
+                .0
+                .entry("Repeat cooldown".into())
+                .or_insert(v);
+        }
         self.width = self.width.clamp(50, 300);
         self.brightness = self.brightness.clamp(10, 100);
         self.glow = self.glow.clamp(0, 100);
@@ -48,6 +63,7 @@ impl Config {
 }
 #[derive(Default, Copy, Clone, PartialEq)]
 pub struct Mode {
+    pub profile: u8,
     pub high: bool,
     pub full: bool,
     pub hidden: bool,
@@ -55,12 +71,20 @@ pub struct Mode {
 }
 impl Mode {
     pub fn update(&mut self, c: &Config, ram: u32, full: bool) {
+        self.profile = c.profile;
         self.high = ram >= 80 || self.high && ram >= 75;
         self.full = full;
         self.hidden = !c.visible || full && c.fullscreen == 2;
-        self.interval = if self.hidden || !c.animate || c.glow == 0 || full && c.fullscreen == 1 {
+        self.interval = if c.profile == 3
+            || self.hidden
+            || !c.animate
+            || c.glow == 0
+            || full && c.fullscreen == 1
+        {
             0
-        } else if self.high || full {
+        } else if c.profile == 2 {
+            167
+        } else if c.profile == 1 || self.high || full {
             84
         } else {
             42
@@ -119,7 +143,7 @@ impl Emblem {
         let pulse = (1. - (phase * std::f64::consts::TAU).cos()) * 0.5;
         let strength = (c.glow as f64 * (0.33 + 0.67 * pulse) * 2.55).round() as u32;
         let t = phase % 3.;
-        let center = if c.glow > 0 && !mode.full && !mode.high && t > 2.68 {
+        let center = if c.glow > 0 && mode.profile == 0 && !mode.full && !mode.high && t > 2.68 {
             ((t - 2.68) * 4.2 * self.w as f64) as i32
         } else {
             -1000
@@ -197,5 +221,42 @@ mod tests {
             e.paint(&c, m, 6000, &mut dst);
             assert_eq!(dst, base)
         }
+    }
+}
+pub fn newer(tag: &str) -> bool {
+    tag.strip_prefix('v')
+        .and_then(|s| semver::Version::parse(s).ok())
+        .is_some_and(|v| {
+            v.pre.is_empty()
+                && v.cmp_precedence(&semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap())
+                    .is_gt()
+        })
+}
+#[test]
+fn profiles_and_migration() {
+    let mut c: Config = serde_json::from_str(r#"{"awareness":{"Quiet seconds":25}}"#).unwrap();
+    c.clamp();
+    assert_eq!(c.awareness.get("Repeat cooldown"), 25);
+    let mut m = Mode::default();
+    for (p, t) in [(0, 42), (1, 84), (2, 167), (3, 0), (0, 42)] {
+        c.profile = p;
+        m.update(&c, 20, false);
+        assert_eq!(m.interval, t);
+        m.update(&c, 90, true);
+        assert!(m.interval == 0 || m.interval >= t.max(84));
+        assert!(c.animate);
+        assert_eq!(
+            serde_json::from_slice::<Config>(&serde_json::to_vec(&c).unwrap())
+                .unwrap()
+                .profile,
+            p
+        )
+    }
+}
+#[test]
+fn stable_versions() {
+    assert!(newer("v0.2.10"));
+    for tag in ["0.3", "v0.2.2", "v0.2.2+build", "v0.3.0-rc.1", "v0.2.1"] {
+        assert!(!newer(tag))
     }
 }

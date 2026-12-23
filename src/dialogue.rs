@@ -21,7 +21,7 @@ pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Hold seconds", 4, 1, 12, 1),
     ("Typing ms", 25, 10, 80, 5),
     ("Typewriter", 1, 0, 1, 1),
-    ("Quiet seconds", 15, 5, 120, 5),
+    ("Repeat cooldown", 15, 5, 120, 5),
     ("Personality", 0, 0, 2, 1),
     ("Fullscreen dialogue", 0, 0, 1, 1),
     ("Fullscreen warnings", 0, 0, 1, 1),
@@ -58,7 +58,21 @@ pub fn important(k: &str) -> bool {
     matches!(k, "low" | "cpu_hot" | "gpu_hot" | "ram")
 }
 pub fn allowed(o: &Options, m: Mode, k: &str) -> bool {
-    !m.hidden
+    m.profile != 3
+        && (m.profile != 2
+            || matches!(
+                k,
+                "plug"
+                    | "unplug"
+                    | "wifi_on"
+                    | "wifi_off"
+                    | "wifi_change"
+                    | "online"
+                    | "offline"
+                    | "low"
+            ))
+        && (m.profile == 0 || !matches!(k, "idle" | "ambient"))
+        && !m.hidden
         && !m.high
         && o.on("Monitoring")
         && o.on("Dialogue")
@@ -72,9 +86,10 @@ pub struct Engine {
     states: Map<&'static str, String>,
     counts: Map<&'static str, u8>,
     history: Map<&'static str, (usize, u64)>,
-    quiet: u64,
+    queue: Vec<(u8, &'static str, String, u64)>,
+    pending: Option<(&'static str, usize)>,
     seed: u64,
-    warning_until: u64,
+
     pub last_event: String,
     pub decision: String,
     pub last_line: String,
@@ -117,6 +132,7 @@ impl Engine {
                 self.events.push((k, format!("{n}{unit}")))
             }
         } else {
+            self.queue.retain(|v| v.1 != k);
             *count = 0
         }
     }
@@ -139,8 +155,35 @@ impl Engine {
             )
         })
     }
+    pub fn displayed(&mut self, k: &str, now: u64, o: &Options) {
+        if let Some((id, i)) = self.pending.take() {
+            if id == k {
+                self.history
+                    .insert(id, (i, now + o.get("Repeat cooldown") as u64 * 1000));
+            }
+        }
+    }
     pub fn choose(&mut self, o: &Options, m: Mode, now: u64) -> Option<(&'static str, String)> {
-        if self.events.is_empty() {
+        let v = self.next(o, m, now, None);
+        if let Some((k, _)) = &v {
+            self.displayed(k, now, o)
+        }
+        v
+    }
+    pub fn next(
+        &mut self,
+        o: &Options,
+        m: Mode,
+        now: u64,
+        active: Option<&str>,
+    ) -> Option<(&'static str, String)> {
+        self.queue
+            .retain(|(_, k, _, until)| now < *until && allowed(o, m, k));
+        if self.events.is_empty()
+            && (self.queue.is_empty()
+                || active.is_some()
+                    && !(matches!(active, Some("idle" | "ambient")) && important(self.queue[0].1)))
+        {
             return None;
         }
         self.serial += 1;
@@ -151,9 +194,20 @@ impl Engine {
             .collect::<Vec<_>>()
             .join(", ");
         self.decision.clear();
-        let mut best = None;
+        fn family(k: &str) -> &str {
+            match k {
+                "plug" | "unplug" => "ac",
+                "wifi_on" | "wifi_off" | "wifi_change" => "wifi",
+                "online" | "offline" => "internet",
+                "music" | "pause" => "media",
+                "usb_in" | "usb_out" => "usb",
+                "sleep" | "wake" => "sleep",
+                _ => k,
+            }
+        }
         for (key, val) in self.events.drain(..) {
-            let ac = matches!(key, "plug" | "unplug");
+            self.queue
+                .retain(|(_, k, _, _)| family(k) != family(key) && !(key == "plug" && *k == "low"));
             let reason = if m.hidden {
                 "hidden"
             } else if m.high {
@@ -165,11 +219,15 @@ impl Engine {
             } else if !o.on(key) {
                 "event off"
             } else if !allowed(o, m, key) {
-                "fullscreen policy"
-            } else if !ac && self.history.get(key).is_some_and(|e| now < e.1) {
+                if m.full {
+                    "fullscreen policy"
+                } else {
+                    "profile"
+                }
+            } else if self.history.get(key).is_some_and(|e| now < e.1) {
                 "event cooldown"
-            } else if !ac && now < self.quiet && (!important(key) || now < self.warning_until) {
-                "global cooldown"
+            } else if active == Some(key) {
+                "already active"
             } else {
                 ""
             };
@@ -184,17 +242,39 @@ impl Engine {
                 "wifi_on" | "wifi_change" | "wifi_off" | "wake" => 2,
                 _ => 1,
             };
-            if let Some((rank, other, _)) = &best {
-                if priority <= *rank {
-                    self.decision += &format!("{key}: lower priority ");
-                    continue;
-                }
-                self.decision += &format!("{other}: lower priority ");
+            self.queue.push((priority, key, val, now + 30000));
+            self.queue.sort_by_key(|a| std::cmp::Reverse(a.0));
+            if let Some(drop) = self.queue.get(5) {
+                self.decision += &format!("{} queue full ", drop.1)
             }
-            best = Some((priority, key, val));
+            self.queue.truncate(5);
         }
-        let (_, k, value) = best?;
+        if self.queue.is_empty() {
+            return None;
+        }
+        if active.is_some()
+            && !(matches!(active, Some("idle" | "ambient")) && important(self.queue[0].1))
+        {
+            self.decision += "queued";
+            return None;
+        }
+        let (_, k, value, _) = self.queue.remove(0);
+        if self.last_event.is_empty() {
+            self.last_event = k.into()
+        }
         self.decision += &format!("{k} selected");
+        if k == "ambient" {
+            self.pending = Some((k, 0));
+            return Some((
+                k,
+                [
+                    "Still here. Ready when you are.",
+                    "Another quiet minute. Suspicious.",
+                    "Standing by.",
+                ][o.get("Personality") as usize]
+                    .into(),
+            ));
+        }
         let options = self.db.get(k)?;
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -204,18 +284,7 @@ impl Engine {
         if self.history.get(k).is_some_and(|e| e.0 == i) {
             i = offset + (i + 1) % 3
         }
-        let cooldown = match k {
-            "idle" => 900,
-            "music" | "pause" => 120,
-            "cpu" | "gpu" | "ram" | "cpu_hot" | "gpu_hot" => 300,
-            "night" | "morning" => 14400,
-            _ => 45,
-        };
-        self.history.insert(k, (i, now + cooldown * 1000));
-        self.quiet = now + o.get("Quiet seconds") as u64 * 1000;
-        if important(k) {
-            self.warning_until = self.quiet;
-        }
+        self.pending = Some((k, i));
         Some((
             k,
             options.get(i)?.replace(
@@ -290,7 +359,7 @@ mod tests {
         assert_eq!(e.events.len(), 1);
         assert_eq!(e.choose(&o, m, 100).unwrap().0, "wifi_off");
         e.wifi("B".into());
-        assert!(e.choose(&o, m, 500).is_none());
+        assert_eq!(e.choose(&o, m, 500).unwrap().0, "wifi_on");
         e.wifi("C".into());
         assert_eq!(e.choose(&o, m, 20000).unwrap().0, "wifi_change");
         m.full = true;
@@ -351,6 +420,7 @@ mod tests {
 impl Engine {
     pub fn baseline(&mut self) {
         self.ac = AcState::default();
+        self.queue.clear();
         self.states.clear();
         self.counts.clear();
         self.events.clear()
@@ -390,7 +460,7 @@ mod regression {
             assert_ne!(last, v);
             last = v;
             e.events.push(("usb_in", String::new()));
-            assert!(e.choose(&o, m, i * 50000 + 16000).is_none());
+            assert!(e.choose(&o, m, i * 50000 + 14000).is_none());
         }
         e.events.push(("wake", String::new()));
         e.baseline();
@@ -476,7 +546,10 @@ mod ac_tests {
             e.power_sample(None, t + 200);
             assert!(e.events.is_empty());
             e.power_sample(None, t + 400);
-            assert_eq!(e.choose(&o, m, t + 400).unwrap().0, k);
+            assert_eq!(
+                e.choose(&o, m, t + 400).map(|v| v.0),
+                (t < 2200).then_some(k)
+            );
             e.power_sample(Some(raw as u8), t + 500);
             assert!(e.events.is_empty())
         }
@@ -484,7 +557,7 @@ mod ac_tests {
         e.power_sample(Some(1), 6100);
         assert!(e.events.is_empty());
         e.power_sample(Some(0), 7000);
-        assert_eq!(e.choose(&o, m, 7000).unwrap().0, "unplug");
+        assert!(e.choose(&o, m, 7000).is_none());
     }
     #[test]
     fn bounce_and_suppression() {
@@ -543,4 +616,32 @@ mod diagnostics_tests {
         assert!(e.decision.contains("fullscreen policy"));
         assert!(e.choose(&o, Mode::default(), 2000).is_none());
     }
+}
+#[test]
+fn queue_and_display_clock() {
+    let mut e = Engine::new(11);
+    let m = Mode::default();
+    let o = Options::default();
+    e.events
+        .extend([("plug", String::new()), ("wifi_on", "A".into())]);
+    assert_eq!(e.next(&o, m, 1, None).unwrap().0, "plug");
+    assert!(e.history.is_empty());
+    e.displayed("plug", 1000, &o);
+    assert_eq!(e.next(&o, m, 1100, None).unwrap().0, "wifi_on");
+    e.events.push(("plug", String::new()));
+    assert!(e.next(&o, m, 15500, None).is_none());
+    e.events.push(("unplug", String::new()));
+    assert!(e.next(&o, m, 15501, Some("music")).is_none());
+    e.events.push(("plug", String::new()));
+    assert_eq!(e.next(&o, m, 16000, None).unwrap().0, "plug");
+    assert!(e.queue.is_empty());
+    for k in [
+        "usb_in", "music", "night", "wifi_on", "online", "mode", "low",
+    ] {
+        e.events.push((k, String::new()))
+    }
+    e.next(&o, m, 17000, Some("plug"));
+    assert_eq!(e.queue.len(), 5);
+    assert_eq!(e.next(&o, m, 18000, Some("idle")).unwrap().0, "low");
+    assert!(e.next(&o, m, 50000, None).is_none())
 }

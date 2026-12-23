@@ -236,6 +236,25 @@ pub unsafe fn run() {
         .and_then(|v| serde_json::from_slice(&v).ok())
         .unwrap_or_default();
     c.clamp();
+    let mut launch = [0u16; 1024];
+    let mut length = size_of_val(&launch) as u32;
+    if RegGetValueW(
+        HKEY_CURRENT_USER,
+        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+        w!("SentinelEmblem"),
+        RRF_RT_REG_SZ,
+        null_mut(),
+        launch.as_mut_ptr().cast(),
+        &mut length,
+    ) == 0
+    {
+        c.startup = std::env::current_exe().is_ok_and(|p| {
+            String::from_utf16_lossy(&launch)
+                .trim_end_matches('\0')
+                .trim_matches('"')
+                .eq_ignore_ascii_case(&p.to_string_lossy())
+        });
+    }
     if c.pos.is_none() {
         place(&mut c)
     }
@@ -271,11 +290,16 @@ pub unsafe fn run() {
     let mut drag = None;
     let mut dirty = true;
     let mut mode = Mode::default();
-    let usb = monitor::Monitor::register(h);
-    let (power_sub, ac_registered) = monitor::subscriptions(h);
+    let mut usb = monitor::Monitor::register(h);
+    let (sub, ac_registered) = monitor::subscriptions(h);
     let mut monitor = monitor::Monitor::default();
     monitor.ac_registered = ac_registered;
     monitor.usb_registered = !usb.is_null();
+    let mut power_sub = Some(sub);
+    let mut profile = 255;
+    let mut shortcut = 255;
+    let mut bound = true;
+    let mut updates = update::Updates::default();
     let mut engine = Engine::new(GetTickCount64());
     let mut bubble: Option<bubble::Bubble> = None;
     let mut test = std::env::args().any(|a| a == "--test-dialogue");
@@ -296,9 +320,45 @@ pub unsafe fn run() {
     let mut tick = 0;
     let mut clock = 0u64;
     let mut prev = GetTickCount64();
+    let mut chat = prev + 1800000;
     loop {
         let now = GetTickCount64();
-        if now >= next {
+        if profile != c.profile {
+            profile = c.profile;
+            dirty = true;
+            next = 0;
+            monitor.reset(&mut engine);
+            monitor = monitor::Monitor::default();
+            if profile >= 2 && !usb.is_null() {
+                UnregisterDeviceNotification(usb);
+                usb = null_mut()
+            }
+            if profile < 2 && usb.is_null() {
+                usb = monitor::Monitor::register(h)
+            }
+            if profile == 3 {
+                power_sub.take();
+            } else if power_sub.is_none() {
+                let (s, r) = monitor::subscriptions(h);
+                power_sub = Some(s);
+                monitor.ac_registered = r;
+            } else {
+                monitor.ac_registered = ac_registered;
+            }
+            monitor.usb_registered = !usb.is_null();
+        }
+        if shortcut != c.shortcut {
+            shortcut = c.shortcut;
+            UnregisterHotKey(h, 22);
+            bound = shortcut == 0
+                || RegisterHotKey(
+                    h,
+                    22,
+                    MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                    64 + shortcut as u32,
+                ) != 0;
+        }
+        if now >= next && profile != 3 {
             let mut mem: MEMORYSTATUSEX = zeroed();
             mem.dwLength = size_of_val(&mem) as _;
             if GlobalMemoryStatusEx(&mut mem) != 0 {
@@ -318,10 +378,27 @@ pub unsafe fn run() {
         if old.full != mode.full || old.high != mode.high || old.hidden != mode.hidden {
             monitor.reset(&mut engine);
         }
+        let safe = profile != 3 && !mode.high && !mode.full && !mode.hidden;
+        if updates.step(&c, safe, h, &mut dirty) {
+            break;
+        }
         monitor.poll(h, &mut engine, o, mode, now, ram);
+        if now >= chat {
+            chat = now + 1800000 + now % 900000;
+            if safe
+                && profile == 0
+                && bubble.is_none()
+                && engine.events.is_empty()
+                && o.on("idle")
+                && o.on("Monitoring")
+                && o.on("Dialogue")
+            {
+                engine.events.push(("ambient", String::new()));
+            }
+        }
         let serial = engine.serial;
-        let message = engine.choose(o, mode, now);
-        let message = if let Some(key) = simulation.take() {
+        let message = engine.next(o, mode, now, bubble.as_ref().map(|b| b.key));
+        let message = if let Some(key) = simulation.take().filter(|_| profile != 3) {
             engine.simulate(&key, o, mode)
         } else {
             message
@@ -341,7 +418,7 @@ pub unsafe fn run() {
                 }
             }
         }
-        let message = if std::mem::take(&mut test) && !mode.hidden && !mode.full {
+        let message = if std::mem::take(&mut test) && profile != 3 && !mode.hidden && !mode.full {
             Some((
                 "test",
                 [
@@ -359,7 +436,8 @@ pub unsafe fn run() {
             bubble = Some(bubble::Bubble::new(h, k, line, o, now));
         }
         if let Some(b) = &mut bubble {
-            if mode.hidden
+            if profile == 3
+                || mode.hidden
                 || b.key == "test" && mode.full
                 || b.key != "test" && !allowed(o, mode, b.key)
                 || (dirty || m.message == WM_TIMER && m.wParam == 3 || m.message == WM_MOUSEMOVE)
@@ -367,6 +445,7 @@ pub unsafe fn run() {
             {
                 bubble = None
             } else if let Some(line) = b.displayed() {
+                engine.displayed(b.key, now, o);
                 if engine.last_line != line {
                     engine.last_line = line.into()
                 }
@@ -438,23 +517,26 @@ pub unsafe fn run() {
                     Some(false) => "battery",
                     None => "unknown",
                 };
-                let suspended = mode.hidden
+                let suspended = profile == 3
+                    || mode.hidden
                     || !o.on("Monitoring")
                     || mode.full
                         && (mode.high
                             || !o.on("Dialogue")
                             || !o.on("Fullscreen dialogue") && !o.on("Fullscreen warnings"));
-                let polling = if suspended {
+                let polling = if profile == 2 && !suspended {
+                    "AC 5s + network".into()
+                } else if suspended {
                     "paused".into()
                 } else {
                     format!(
                         "{}s • heat {}s • AC 5s",
-                        if mode.high {
+                        if mode.high || profile == 1 {
                             30
                         } else {
                             o.get("Sample seconds")
                         },
-                        if mode.high {
+                        if mode.high || profile == 1 {
                             60
                         } else {
                             o.get("Sensor seconds")
@@ -509,6 +591,12 @@ pub unsafe fn run() {
                     engine.last_line.chars().skip(48).collect(),
                 ];
             }
+            if dirty {
+                p.bound = bound;
+                if p.page == 8 {
+                    p.info = updates.info(&c)
+                }
+            }
             p.draw(
                 &c,
                 mode,
@@ -522,7 +610,12 @@ pub unsafe fn run() {
             break;
         }
         let pt = m.pt;
-        if m.hwnd == h && c.awareness.on("Monitoring") && !mode.hidden {
+        if m.message == WM_HOTKEY && m.wParam == 22 {
+            c.profile = (c.profile + 1) % 4;
+            save(&c);
+            continue;
+        }
+        if m.hwnd == h && profile != 3 && c.awareness.on("Monitoring") && !mode.hidden {
             monitor.notice(&m, GetTickCount64(), &mut engine);
         }
         if m.message >= WM_APP + 3 && m.message <= WM_APP + 6 {
@@ -537,6 +630,9 @@ pub unsafe fn run() {
                 let close = p.handle(&m, &mut c);
                 test |= std::mem::take(&mut p.test);
                 simulation = p.simulate.take();
+                if p.action != 0 {
+                    updates.action = std::mem::take(&mut p.action);
+                }
                 if close {
                     panel = None
                 }
@@ -613,6 +709,15 @@ pub unsafe fn run() {
                             wide(label).as_ptr(),
                         );
                     }
+                    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                    for (i, label) in PROFILES.iter().enumerate() {
+                        AppendMenuW(
+                            menu,
+                            if i == profile as usize { MF_CHECKED } else { 0 },
+                            10 + i,
+                            wide(label).as_ptr(),
+                        );
+                    }
                     let mut p = zeroed();
                     GetCursorPos(&mut p);
                     let id = TrackPopupMenu(
@@ -639,6 +744,7 @@ pub unsafe fn run() {
                     3 => c.pass = !c.pass,
                     4 => place(&mut c),
                     5 => break,
+                    10..=13 => c.profile = (selection - 10) as u8,
                     _ => continue,
                 }
                 dirty = true;
@@ -651,6 +757,8 @@ pub unsafe fn run() {
         }
     }
     save(&c);
+    drop(updates);
+    UnregisterHotKey(h, 22);
     drop(power_sub);
     drop(bubble);
     UnregisterDeviceNotification(usb);
@@ -665,3 +773,5 @@ use panel::Panel;
 mod bubble;
 mod monitor;
 use sentinel::dialogue::*;
+
+mod update;

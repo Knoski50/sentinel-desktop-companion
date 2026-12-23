@@ -3,6 +3,9 @@
   "title": "Sentinel emblem preferences",
   "type": "object",
   "properties": {
+    "profile":{"type":"integer","minimum":0,"maximum":3,"default":0},
+    "shortcut":{"type":"integer","minimum":0,"maximum":26,"default":0},
+    "manual_updates":{"type":"boolean","default":false},
     "pos": {
       "type": [
         "array",
@@ -177,7 +180,7 @@
           "maximum": 1,
           "default": 1
         },
-        "Quiet seconds": {
+        "Repeat cooldown": {
           "type": "integer",
           "minimum": 5,
           "maximum": 120,

@@ -14,7 +14,7 @@ struct Worker {
     rx: Receiver<(u64, Status)>,
 }
 impl Worker {
-    fn new(h: usize) -> Self {
+    fn new(h: usize, eco: bool) -> Self {
         let (tx, rx) = sync_channel(1);
         let (send, recv) = channel();
         std::thread::spawn(move || unsafe {
@@ -28,9 +28,13 @@ impl Worker {
                 }),
             )
             .ok();
-            let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-                .and_then(|a| a.get())
-                .ok();
+            let manager = if eco {
+                None
+            } else {
+                GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                    .and_then(|a| a.get())
+                    .ok()
+            };
             while let Ok(epoch) = rx.recv() {
                 let mut s = Status::default();
                 if let Ok(profiles) = NetworkInformation::GetConnectionProfiles() {
@@ -353,7 +357,7 @@ impl Monitor {
         ram: u32,
     ) {
         self.changed = false;
-        if !o.on("Monitoring") || m.hidden {
+        if m.profile == 3 || !o.on("Monitoring") || m.hidden {
             if self.worker.is_some() || self.readings.iter().any(Option::is_some) {
                 self.worker = None;
                 self.gpu = Gpu::default();
@@ -371,14 +375,16 @@ impl Monitor {
             self.available = [false; 3];
             return;
         }
-        let slow = m.high;
+        let slow = m.high || m.profile == 1;
         let interval = if slow {
             30000
         } else {
             o.get("Sample seconds") as u64 * 1000
         };
         if !limited {
-            let worker = self.worker.get_or_insert_with(|| Worker::new(h as usize));
+            let worker = self
+                .worker
+                .get_or_insert_with(|| Worker::new(h as usize, m.profile == 2));
             if now >= self.network {
                 let _ = worker.tx.try_send(self.epoch);
                 self.network = now + interval;
@@ -405,12 +411,15 @@ impl Monitor {
             self.readings[2] = None;
         }
         if now >= self.power_due {
-            self.readings[5] = power(e, o, now, !limited);
+            self.readings[5] = power(e, o, now, !limited && m.profile != 2);
             self.power_due = now + interval.min(5000);
             if let Some(v) = self.readings[5] {
                 self.success[5] = Some((v, now))
             }
             self.changed = true;
+        }
+        if m.profile == 2 {
+            return;
         }
         if now >= self.next {
             self.next = now + interval;

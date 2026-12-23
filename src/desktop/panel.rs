@@ -3,7 +3,8 @@ const RED: u32 = 0x4333f5;
 const TEXT: u32 = 0xf7f6f6;
 const MUTED: u32 = 0xaaa4a6;
 const W: i32 = 698;
-const H: i32 = 476;
+const H: i32 = 548;
+const NAV: [usize; 7] = [0, 1, 2, 7, 5, 8, 9];
 pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r: i32) {
     let b = CreateSolidBrush(col);
     let old = SelectObject(dc, b);
@@ -59,6 +60,14 @@ unsafe fn label(
 }
 pub struct Panel {
     pub page: usize,
+    pub action: u8,
+    pub info: Vec<String>,
+    pub bound: bool,
+    preview_at: u64,
+    zoom: i32,
+    view: Surface,
+    scroll: i32,
+    resizing: bool,
     pub diagnostics: Vec<String>,
     pub simulate: Option<String>,
     pub test: bool,
@@ -93,15 +102,28 @@ impl Panel {
             0,
             SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
         );
+        let zoom = (GetDpiForWindow(h) as i32 * 110 / 96)
+            .min((a.right - a.left) * 100 / W)
+            .max(85);
+        let vw = W * zoom / 100;
+        let vh = (H * zoom / 100).min(a.bottom - a.top);
         Self {
+            preview_at: 0,
+            zoom,
+            view: Surface::new(vw, vh),
+            scroll: 0,
+            resizing: false,
+            bound: true,
+            info: vec![],
+            action: 0,
             page: 0,
             diagnostics: vec![],
             simulate: None,
             test: false,
             events: lines().into_keys().collect(),
             h,
-            x: (a.left + a.right - W) / 2,
-            y: (a.top + a.bottom - H) / 2,
+            x: (a.left + a.right - vw) / 2,
+            y: (a.top + a.bottom - vh) / 2,
             base: Surface::new(W, H),
             frame: Surface::new(W, H),
             sprite: Surface::new(logo.w, logo.h),
@@ -114,17 +136,25 @@ impl Panel {
     unsafe fn layout(&mut self, c: &Config, mode: Mode, mon: &monitor::Monitor) {
         let d = self.base.dc;
         block(d, 0, 0, W, H, 0x191718, 26);
-        block(d, 12, 12, 252, 452, 0x100e10, 20);
+        block(d, 12, 12, 252, H - 24, 0x100e10, 20);
         block(d, 32, 37, 6, 22, RED, 3);
         label(d, "SENTINEL", 49, 34, 165, 21, TEXT, 0);
         label(d, "EMBLEM    /    01", 33, 67, 200, 12, MUTED, 0);
-        block(d, 30, 129, 217, 188, 0x161316, 14);
-        for (i, name) in ["Overlay", "System Awareness", "Dialogue"]
-            .iter()
-            .enumerate()
+        block(d, 30, 101, 217, 120, 0x161316, 14);
+        for (i, name) in [
+            "Overlay",
+            "System Awareness",
+            "Dialogue",
+            "Performance",
+            "Diagnostics",
+            "Updates",
+            "About",
+        ]
+        .iter()
+        .enumerate()
         {
-            let y = 307 + 30 * i as i32;
-            let active = self.page == i || self.page > 2 && i == 1;
+            let y = 232 + 30 * i as i32;
+            let active = self.page == NAV[i] || matches!(self.page, 3 | 4) && i == 1;
             if active {
                 block(d, 30, y, 217, 29, 0x292028, 9);
                 block(d, 31, y + 5, 4, 18, RED, 4);
@@ -140,8 +170,8 @@ impl Panel {
                 0,
             );
         }
-        block(d, 31, 401, 214, 42, 0x211f22, 12);
-        block(d, 47, 418, 9, 9, RED, 10);
+        block(d, 31, 446, 214, 42, 0x211f22, 12);
+        block(d, 47, 463, 9, 9, RED, 10);
         label(
             d,
             if mode.hidden {
@@ -156,7 +186,7 @@ impl Panel {
                 "Desktop"
             },
             68,
-            407,
+            452,
             149,
             14,
             TEXT,
@@ -172,6 +202,9 @@ impl Panel {
                 "Sensor status",
                 "Diagnostics",
                 "Simulate event",
+                "Performance",
+                "Updates",
+                "About",
             ][self.page],
             292,
             28,
@@ -255,6 +288,27 @@ impl Panel {
                 0,
             );
         }
+        block(d, 31, 493, 214, 36, 0x38202a, 9);
+        label(
+            d,
+            &format!("{}    ›", PROFILES[c.profile as usize]),
+            31,
+            497,
+            214,
+            15,
+            TEXT,
+            DT_CENTER,
+        );
+        label(
+            d,
+            "Drag corner to resize     •     Wheel to scroll",
+            292,
+            503,
+            366,
+            13,
+            MUTED,
+            0,
+        );
         GdiFlush();
         for px in self.base.bytes().chunks_exact_mut(4) {
             if px[..3] != [0, 0, 0] {
@@ -273,21 +327,26 @@ impl Panel {
         if dirty {
             self.layout(c, mode, mon)
         }
-        if !dirty && mode.hidden {
+        if !dirty && (mode.hidden || clock < self.preview_at) {
             return;
         }
         let changed = self.logo.paint(c, mode, clock, self.sprite.bytes());
         if !dirty && !changed {
             return;
         }
+        self.preview_at = clock + 120;
         let d = self.frame.dc;
-        BitBlt(d, 0, 0, W, H, self.base.dc, 0, 0, SRCCOPY);
+        if dirty {
+            BitBlt(d, 0, 0, W, H, self.base.dc, 0, 0, SRCCOPY);
+        } else {
+            BitBlt(d, 28, 100, 220, 122, self.base.dc, 28, 100, SRCCOPY);
+        }
         let width = (c.width * 591 / 382).min(216);
         if !mode.hidden {
             GdiAlphaBlend(
                 d,
                 138 - width / 2,
-                223 - width / 4,
+                161 - width / 4,
                 width,
                 width / 2,
                 self.sprite.dc,
@@ -299,13 +358,72 @@ impl Panel {
             );
         }
         GdiFlush();
-        self.frame.present(self.h, self.x, self.y);
+        if !dirty {
+            let z = self.zoom;
+            StretchBlt(
+                self.view.dc,
+                28 * z / 100,
+                100 * z / 100 - self.scroll,
+                220 * z / 100,
+                122 * z / 100,
+                self.frame.dc,
+                28,
+                100,
+                220,
+                122,
+                SRCCOPY,
+            );
+        } else {
+            StretchBlt(
+                self.view.dc,
+                0,
+                -self.scroll,
+                self.view.w,
+                H * self.zoom / 100,
+                self.frame.dc,
+                0,
+                0,
+                W,
+                H,
+                SRCCOPY,
+            );
+            GdiFlush();
+            for i in [7, 12, 17] {
+                for j in 3..i {
+                    let x = self.view.w - j;
+                    let y = self.view.h - i + j - 2;
+                    let a = ((y * self.view.w + x) * 4) as usize;
+                    self.view.bytes()[a..a + 4].copy_from_slice(&[95, 92, 155, 255])
+                }
+            }
+        }
+        self.view.present(self.h, self.x, self.y);
         if dirty {
             ShowWindow(self.h, SW_SHOWNOACTIVATE);
         }
     }
     pub unsafe fn handle(&mut self, m: &MSG, c: &mut Config) -> bool {
-        let (x, y) = (m.pt.x - self.x, m.pt.y - self.y);
+        let (px, py) = (m.pt.x - self.x, m.pt.y - self.y);
+        let (x, y) = (px * 100 / self.zoom, (py + self.scroll) * 100 / self.zoom);
+        if m.message == WM_MOUSEWHEEL {
+            self.scroll = (self.scroll - ((m.wParam >> 16) as i16 as i32) / 2)
+                .clamp(0, (H * self.zoom / 100 - self.view.h).max(0));
+            return false;
+        }
+        if m.message == WM_LBUTTONDOWN && px >= self.view.w - 24 && py >= self.view.h - 24 {
+            SetCapture(self.h);
+            self.resizing = true;
+            return false;
+        }
+        if m.message == WM_LBUTTONUP {
+            self.resizing = false;
+        }
+        if self.resizing && m.message == WM_MOUSEMOVE {
+            self.zoom = (px * 100 / W).clamp(85, 250);
+            self.view = Surface::new(W * self.zoom / 100, py.clamp(350, H * self.zoom / 100));
+            self.scroll = 0;
+            return false;
+        }
         match m.message {
             WM_CLOSE => return true,
             id if id == WM_APP + 1 => return m.wParam == WM_CLOSE as usize,
@@ -315,10 +433,12 @@ impl Panel {
                     if x > 630 {
                         return true;
                     }
-                    self.drag = Some((x, y));
+                    self.drag = Some((px, py));
                     SetCapture(self.h);
-                } else if (30..247).contains(&x) && (307..397).contains(&y) {
-                    self.page = ((y - 307) / 30) as usize;
+                } else if (30..247).contains(&x) && (232..442).contains(&y) {
+                    self.page = NAV[((y - 232) / 30) as usize];
+                } else if (31..245).contains(&x) && (493..529).contains(&y) {
+                    c.profile = (c.profile + 1) % 4;
                 } else if self.page != 0 {
                     self.change(x, y, c);
                 } else if (78..246).contains(&y) && x >= 424 {
@@ -402,6 +522,107 @@ impl Panel {
             block(d, x, 422, w, 35, 0x332329, 10);
             label(d, title, x, 425, w, 14, 0x9082ff, DT_CENTER);
         };
+        if self.page == 7 {
+            for (i, n) in PROFILES.iter().enumerate() {
+                let y = 80 + i as i32 * 72;
+                block(
+                    d,
+                    292,
+                    y,
+                    374,
+                    64,
+                    if i == c.profile as usize {
+                        0x38202a
+                    } else {
+                        0x252325
+                    },
+                    10,
+                );
+                label(d, n, 306, y + 4, 345, 16, TEXT, 0);
+                label(
+                    d,
+                    [
+                        "All sensors and full animation",
+                        "Slower sensors and simplified glow",
+                        "Battery, AC and network only",
+                        "Static emblem and no dialogue",
+                    ][i],
+                    306,
+                    y + 30,
+                    345,
+                    14,
+                    MUTED,
+                    0,
+                )
+            }
+            label(
+                d,
+                "Cycle shortcut     Ctrl + Alt     •     Click to change",
+                292,
+                379,
+                374,
+                14,
+                MUTED,
+                0,
+            );
+            button(
+                292,
+                374,
+                &if !self.bound {
+                    "Unavailable • click to change".into()
+                } else if c.shortcut == 0 {
+                    "Off".into()
+                } else {
+                    format!("Ctrl + Alt + {}", (64 + c.shortcut) as char)
+                },
+            );
+            return;
+        }
+        if self.page == 8 {
+            for (i, t) in self.info.iter().take(11).enumerate() {
+                label(d, t, 292, 71 + i as i32 * 27, 374, 14, TEXT, 0)
+            }
+            label(
+                d,
+                if c.manual_updates {
+                    "Daily checks     Off"
+                } else {
+                    "Daily checks     On"
+                },
+                292,
+                379,
+                374,
+                15,
+                TEXT,
+                0,
+            );
+            button(292, 180, "Check for updates");
+            button(484, 182, "Download & install");
+            return;
+        }
+        if self.page == 9 {
+            label(
+                d,
+                "Sentinel    /    0.2.2    •    Windows x64",
+                292,
+                90,
+                375,
+                18,
+                TEXT,
+                0,
+            );
+            label(
+                d,
+                "Knoski50 / sentinel-desktop-companion",
+                292,
+                136,
+                375,
+                15,
+                MUTED,
+                0,
+            );
+            return;
+        }
         if self.page == 5 {
             for (i, t) in self.diagnostics.iter().enumerate() {
                 label(d, t, 292, 65 + i as i32 * 24, 375, 14, TEXT, 0)
@@ -560,6 +781,22 @@ impl Panel {
     }
     fn change(&mut self, x: i32, y: i32, c: &mut Config) {
         if !(291..667).contains(&x) {
+            return;
+        }
+        if self.page == 7 {
+            if (80..368).contains(&y) {
+                c.profile = ((y - 80) / 72) as u8
+            } else if (422..457).contains(&y) {
+                c.shortcut = (c.shortcut + 1) % 27
+            }
+            return;
+        }
+        if self.page == 8 {
+            if (379..410).contains(&y) {
+                c.manual_updates = !c.manual_updates
+            } else if (422..457).contains(&y) {
+                self.action = if x < 480 { 1 } else { 2 }
+            }
             return;
         }
         if (422..457).contains(&y) {
