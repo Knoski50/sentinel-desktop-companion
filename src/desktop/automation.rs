@@ -192,7 +192,7 @@ impl Runner {
             d.changed = false
         }
         let t = now();
-        let safe = !m.full && !m.hidden && !m.high && c.profile <= 1;
+        let safe = !m.full && !m.hidden && !m.no_reactions && c.profile <= 1;
         if ms > self.last + 30000 && self.last != 0 {
             self.cancel(d)
         }
@@ -235,7 +235,8 @@ impl Runner {
                     save = true;
                     d.log("Reminder", &line);
                     d.event("reminder", ms, t, safe);
-                    if first && m.profile != 3 && !m.high && !m.hidden && (!m.full || full) {
+                    if first && m.profile != 3 && !m.no_reminders && !m.hidden && (!m.full || full)
+                    {
                         d.selected = Some(i);
                         d.speak = Some((if full { "urgent" } else { "reminder" }, line));
                         first = false
@@ -313,7 +314,6 @@ impl Runner {
                         && c.awareness.on("Monitoring")
                         && m.profile < 2
                         && !m.hidden
-                        && !m.full
                 }
                 _ => r.metric().is_some_and(|j| mon.readings[j].is_some()),
             };
@@ -452,7 +452,15 @@ impl Runner {
                 }
             }
             "Say" | "Pulse" => {
-                if c.profile == 3 || m.full || m.high || m.hidden {
+                if c.profile == 3
+                    || m.full
+                    || (if a.op == "Pulse" {
+                        m.no_reactions
+                    } else {
+                        m.mute
+                    })
+                    || m.hidden
+                {
                     return Err("Mode restriction");
                 }
                 if a.op == "Pulse" {

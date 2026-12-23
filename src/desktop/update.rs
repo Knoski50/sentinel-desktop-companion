@@ -354,7 +354,7 @@ fn fetch(
     }
     unsafe {
         let session = handle(WinHttpOpen(
-            w!("Sentinel/0.3.2"),
+            w!("Sentinel/0.3.3"),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             null(),
             null(),

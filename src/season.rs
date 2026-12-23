@@ -6,6 +6,9 @@ pub const NAMES: [&str; 5] = ["Automatic", "Winter", "Spring", "Summer", "Autumn
 #[serde(default)]
 pub struct Settings {
     pub enabled: bool,
+    pub restart: bool,
+    #[serde(skip)]
+    pub switched: bool,
     pub season: usize,
     pub south: bool,
     pub intensity: u8,
@@ -18,6 +21,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: false,
+            restart: false,
+            switched: false,
             season: 0,
             south: false,
             intensity: 50,
@@ -110,12 +115,34 @@ struct Particle {
 pub struct Burst {
     start: u64,
     duration: f32,
-    style: Style,
+    style: &'static Style,
+    last: u64,
+    motion: u64,
     items: Vec<Particle>,
     undo: Vec<(u32, [u8; 4])>,
 }
 impl Burst {
     pub fn new(s: &Settings, month: u32, ms: u64) -> Self {
+        let mut b = Self {
+            start: ms,
+            last: ms,
+            motion: 0,
+            duration: 0.,
+            style: cached(s.resolve(month)),
+            items: Vec::with_capacity(24),
+            undo: Vec::with_capacity(3072),
+        };
+        b.reset(s, month, ms);
+        b
+    }
+    pub fn reset(&mut self, s: &Settings, month: u32, ms: u64) {
+        self.start = ms;
+        self.last = ms;
+        self.motion = 0;
+        self.duration = s.seconds.clamp(1, 15) as f32;
+        self.style = cached(s.resolve(month));
+        self.items.clear();
+        self.undo.clear();
         let mut seed = ms as u32 | 1;
         let mut rnd = || {
             seed ^= seed << 13;
@@ -124,35 +151,36 @@ impl Burst {
             seed as f32 / u32::MAX as f32
         };
         let n = s.count();
-        let items = (0..n)
-            .map(|i| Particle {
-                x: (i as f32 + rnd()) / n as f32,
-                phase: rnd(),
-                speed: 0.13 + rnd() * 0.19,
-                size: 0.54 + rnd() * 0.46,
-                opacity: 0.5 + rnd() * 0.42,
-                spin: rnd() * 2. - 1.,
-            })
-            .collect();
-        Self {
-            start: ms,
-            duration: s.seconds.clamp(1, 15) as f32,
-            style: Style::new(s.resolve(month)),
-            items,
-            undo: Vec::with_capacity(n * 128),
-        }
+        self.items.extend((0..n).map(|i| Particle {
+            x: (i as f32 + rnd()) / n as f32,
+            phase: rnd(),
+            speed: 0.13 + rnd() * 0.19,
+            size: 0.54 + rnd() * 0.46,
+            opacity: 0.5 + rnd() * 0.42,
+            spin: rnd() * 2. - 1.,
+        }));
+    }
+    pub fn opacity(&self, ms: u64) -> f32 {
+        let t = ms.saturating_sub(self.start) as f32 / (1000. * self.duration);
+        let ease = |x: f32| {
+            let v = x.clamp(0., 1.);
+            v * v * (3. - 2. * v)
+        };
+        ease(t / 0.1) * ease((1. - t) / 0.2)
     }
     pub fn expired(&self, ms: u64) -> bool {
         ms.saturating_sub(self.start) >= self.duration as u64 * 1000
     }
     pub fn draw(&mut self, ms: u64, w: i32, h: i32, pixels: &mut [u8]) {
         debug_assert!(self.undo.is_empty());
-        let time = ms.saturating_sub(self.start) as f32 * 0.001;
+        self.motion += ms.saturating_sub(self.last).min(125);
+        self.last = ms;
+        let time = self.motion as f32 * 0.001;
         let fade = |x: f32| {
             let t = x.clamp(0., 1.);
             t * t * (3. - 2. * t)
         };
-        let opacity = fade(time / 0.45) * fade((self.duration - time) / 0.85);
+        let opacity = self.opacity(ms);
         let s = &self.style;
         for (i, p) in self.items.iter().enumerate() {
             let phase = p.phase * TAU;
@@ -250,6 +278,163 @@ mod tests {
             burst.restore(&mut px);
             assert!(px.iter().all(|v| *v == 0));
             assert!(burst.expired(5111));
+        }
+    }
+}
+
+fn cached(kind: usize) -> &'static Style {
+    use std::sync::OnceLock;
+    static STYLES: [OnceLock<Style>; 4] = [const { OnceLock::new() }; 4];
+    STYLES[kind - 1].get_or_init(|| Style::new(kind))
+}
+#[derive(Default)]
+struct Track {
+    active: bool,
+    storage: Option<Burst>,
+}
+impl Track {
+    fn start(&mut self, s: &Settings, now: u64) {
+        use chrono::Datelike;
+        let month = chrono::Local::now().month();
+        if let Some(b) = &mut self.storage {
+            b.reset(s, month, now)
+        } else {
+            self.storage = Some(Burst::new(s, month, now))
+        }
+        self.active = true
+    }
+    fn expire(&mut self, ms: u64) {
+        if self.active && self.storage.as_ref().unwrap().expired(ms) {
+            self.active = false
+        }
+    }
+}
+// Preview takes presentation priority. The live effect keeps its absolute deadline.
+#[derive(Default)]
+pub struct Effects {
+    live: Track,
+    preview: Track,
+}
+impl Effects {
+    pub fn advance(&mut self, s: &mut Settings, now: u64, allowed: bool, trigger: bool) -> bool {
+        let before = (self.live.active, self.preview.active);
+        let request = std::mem::take(&mut s.preview);
+        let switch = std::mem::take(&mut s.switched);
+        self.live.expire(now);
+        self.preview.expire(now);
+        self.live.active &= allowed && s.enabled;
+        self.preview.active &= allowed;
+        let show = allowed && (request || switch && self.preview.active);
+        let start = allowed && s.enabled && trigger && (s.restart || !self.live.active);
+        if start {
+            self.live.start(s, now)
+        }
+        if show {
+            self.preview.start(s, now)
+        }
+        before != (self.live.active, self.preview.active) || show || start
+    }
+    pub fn visible(&mut self) -> Option<&mut Burst> {
+        if self.preview.active {
+            self.preview.storage.as_mut()
+        } else if self.live.active {
+            self.live.storage.as_mut()
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod lifecycle {
+    use super::*;
+    #[test]
+    fn phases_restarts_and_overlap() {
+        let mut fx = Effects::default();
+        let mut s = Settings {
+            enabled: true,
+            season: 1,
+            ..Default::default()
+        };
+        fx.advance(&mut s, 100, true, true);
+        let b = fx.visible().unwrap();
+        assert_eq!(b.opacity(100), 0.);
+        assert_eq!(b.opacity(600), 1.);
+        assert_eq!(b.opacity(4100), 1.);
+        assert!((b.opacity(4600) - 0.5).abs() < 0.001);
+        assert!(!fx.advance(&mut s, 200, true, true));
+        assert_eq!(fx.visible().unwrap().start, 100);
+        s.restart = true;
+        fx.advance(&mut s, 300, true, true);
+        assert_eq!(fx.visible().unwrap().start, 300);
+        let mut t = 350;
+        let mut px = vec![0; 185 * 92 * 4];
+        for dt in [50, 1500, 4600, 5000, 6000] {
+            s.preview = true;
+            assert!(fx.advance(&mut s, t, true, false));
+            let b = fx.visible().unwrap();
+            assert_eq!(b.start, t);
+            assert_eq!(b.motion, 0);
+            b.draw(t + dt, 185, 92, &mut px);
+            assert!(b.motion <= 125);
+            b.restore(&mut px);
+            t += dt;
+        }
+        fx.advance(&mut s, t, true, false);
+        assert!(fx.visible().is_none());
+        s.preview = true;
+        fx.advance(&mut s, t, true, false);
+        s.season = 4;
+        s.switched = true;
+        fx.advance(&mut s, t + 1, true, false);
+        assert!(std::ptr::eq(fx.visible().unwrap().style, cached(4)));
+        fx.advance(&mut s, t + 2, false, false);
+        assert!(fx.visible().is_none());
+        s.seconds = 10;
+        s.preview = true;
+        fx.advance(&mut s, t + 3, true, false);
+        let b = fx.visible().unwrap();
+        assert!((b.opacity(t + 503) - 0.5).abs() < 0.001);
+    }
+    #[test]
+    fn consecutive_previews_and_dialogue() {
+        use crate::{dialogue::Engine, Config, Emblem, Mode};
+        let mut s = Settings {
+            season: 1,
+            intensity: 100,
+            ..Default::default()
+        };
+        let mut fx = Effects::default();
+        let c = Config::default();
+        let mut m = Mode::default();
+        m.update(&c, 90, false);
+        let mut a = Emblem::new(120);
+        let mut reference = Emblem::new(120);
+        let mut e = Engine::new(100);
+        let mut px = vec![0; (a.w * a.h * 4) as usize];
+        let mut plain = px.clone();
+        let mut addr = None;
+        for i in 0..100u64 {
+            let start = 5000 * i;
+            s.season = (i % 4 + 1) as usize;
+            s.preview = true;
+            fx.advance(&mut s, start, true, false);
+            e.events.push(("plug", String::new()));
+            let _ = e.choose(&c.awareness, m, start);
+            for f in 0..120 {
+                let now = start + f * 1000 / 24;
+                a.paint(&c, m, now, &mut px);
+                reference.paint(&c, m, now, &mut plain);
+                let b = fx.visible().unwrap();
+                assert_eq!(b.start, start);
+                assert_eq!(*addr.get_or_insert(b.items.as_ptr()), b.items.as_ptr());
+                b.draw(now, a.w, a.h, &mut px);
+                b.restore(&mut px);
+                assert_eq!(px, plain);
+                assert!(b.undo.capacity() <= 24576);
+            }
+            fx.advance(&mut s, start + 5000, true, false);
+            assert!(fx.visible().is_none());
         }
     }
 }

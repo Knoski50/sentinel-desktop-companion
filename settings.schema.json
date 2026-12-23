@@ -214,7 +214,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1,
-          "default": 0
+          "default": 1
         },
         "Fullscreen warnings": {
           "type": "integer",
@@ -437,6 +437,76 @@
       "minimum": 0,
       "maximum": 100,
       "default": 100
+    },
+    "protection": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "cadence": {
+          "type": "boolean",
+          "default": true
+        },
+        "speech": {
+          "type": "boolean",
+          "default": true
+        },
+        "particles": {
+          "type": "boolean",
+          "default": true
+        },
+        "monitoring": {
+          "type": "boolean",
+          "default": true
+        },
+        "reminders": {
+          "type": "boolean",
+          "default": true
+        },
+        "updates": {
+          "type": "boolean",
+          "default": true
+        },
+        "reactions": {
+          "type": "boolean",
+          "default": true
+        },
+        "auto_pass": {
+          "type": "boolean",
+          "default": true
+        },
+        "restore": {
+          "type": "boolean",
+          "default": true
+        },
+        "cap": {
+          "type": "boolean",
+          "default": true
+        },
+        "quiet_particles": {
+          "type": "boolean",
+          "default": false
+        },
+        "reduced": {
+          "type": "boolean",
+          "default": false
+        },
+        "activate": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100,
+          "default": 80
+        },
+        "recover": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "default": 75
+        }
+      },
+      "description": "RAM protection is opt-in. Recovery must be below activation."
     }
   }
 }

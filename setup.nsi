@@ -1,6 +1,6 @@
 Unicode true
 RequestExecutionLevel user
-Name "Sentinel 0.3.2"
+Name "Sentinel 0.3.3"
 OutFile "dist\Sentinel-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Sentinel"
 !define MUI_ICON "assets\Sentinel.ico"
@@ -54,7 +54,7 @@ done:
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  WriteRegStr HKCU "${Key}" "DisplayName" "Sentinel"
  WriteRegStr HKCU ${Key} "DisplayIcon" "$INSTDIR\Sentinel.exe,0"
- WriteRegStr HKCU "${Key}" "DisplayVersion" "0.3.2"
+ WriteRegStr HKCU "${Key}" "DisplayVersion" "0.3.3"
  WriteRegStr HKCU "${Key}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  CreateShortcut "$SMPROGRAMS\Sentinel.lnk" "$INSTDIR\Sentinel.exe" "" "$INSTDIR\Sentinel.exe" 0
 SectionEnd

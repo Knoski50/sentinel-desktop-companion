@@ -93,6 +93,7 @@ impl Editor {
                     $k,
                     "trigger"
                         | "season"
+                        | "again"
                         | "hemi"
                         | "condition"
                         | "action"
@@ -159,6 +160,15 @@ impl Editor {
                     format!("{}%  ·  {}", s.intensity, s.count())
                 );
                 row!("length", "Duration", format!("{} seconds", s.seconds));
+                row!(
+                    "again",
+                    "Overlapping events",
+                    if s.restart {
+                        "Restart"
+                    } else {
+                        "Finish current"
+                    }
+                );
                 btn!("exsnowtest", "Preview effect");
                 line!("Preview requires Active mode with animation enabled.");
                 sec!("Trigger on alerts and displayed dialogue");
@@ -522,8 +532,9 @@ impl Editor {
         };
         match k {
             "flakes"=>d.seasonal.enabled=!d.seasonal.enabled,
- "season"=>d.seasonal.season=pick!(&season::NAMES),
- "hemi"=>d.seasonal.south=pick!(&["Northern","Southern"])==1,
+ "again"=>d.seasonal.restart=pick!(&["Finish current and ignore new triggers","Restart current effect"])==1,
+ "season"=>{d.seasonal.season=pick!(&season::NAMES);d.seasonal.switched=true;},
+ "hemi"=>{d.seasonal.south=pick!(&["Northern","Southern"])==1;d.seasonal.switched=true;},
  "amount"=>d.seasonal.intensity=(d.seasonal.intensity as i32+z*10).clamp(0,100)as u8,
  "length"=>d.seasonal.seconds=(d.seasonal.seconds as i32+z).clamp(1,15)as u8,
  "snowtest"=>{d.seasonal.preview=true;return "Preview requested • requires visible animated Active mode".into()},

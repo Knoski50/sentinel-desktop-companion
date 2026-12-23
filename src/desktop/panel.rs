@@ -477,7 +477,9 @@ fn yes(v: bool) -> &'static str {
     }
 }
 fn state(m: Mode) -> &'static str {
-    if m.hidden {
+    if m.high && m.full {
+        "Fullscreen + RAM"
+    } else if m.hidden {
         "Hidden"
     } else if m.full {
         "Fullscreen"
@@ -753,7 +755,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.2    /    {}",
+                        "Version 0.3.3    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -1018,11 +1020,55 @@ impl Panel {
                     y += 98;
                 }
                 row!("", "Operating mode", state(m));
+                sec!("Automatic Protection");
+                let p = c.protection;
+                row!("guard", "RAM protection", yes(p.enabled));
                 row!(
                     "",
-                    "High memory protection",
-                    if m.high { "Active" } else { "Standby" }
+                    "Protection status",
+                    if m.high {
+                        "Active"
+                    } else if p.enabled {
+                        "Standby"
+                    } else {
+                        "Off"
+                    }
                 );
+                if p.enabled {
+                    row!("enter", "Activate at", &format!("{}%", p.activate));
+                    row!("recover", "Recover below", &format!("{}%", p.recover));
+                    sec!("When RAM protection is active");
+                    for (k, t, v) in [
+                        ("ramfps", "Limit animation to 12 fps", p.cadence),
+                        ("ramtalk", "Suppress dialogue except RAM alerts", p.speech),
+                        ("ramsnow", "Suppress seasonal effects", p.particles),
+                        ("ramreact", "Disable event pulses", p.reactions),
+                        ("rammon", "Slow optional monitoring", p.monitoring),
+                        ("ramrem", "Suppress reminder bubbles", p.reminders),
+                        ("ramupdates", "Pause update checks", p.updates),
+                    ] {
+                        row!(k, t, yes(v))
+                    }
+                }
+                sec!("Fullscreen • independent of RAM protection");
+                for (k, t, v) in [
+                    ("fpass", "Enable click-through", p.auto_pass),
+                    (
+                        "frestore",
+                        "Restore previous click-through on exit",
+                        p.restore,
+                    ),
+                    ("ffps", "Limit animation to 12 fps", p.cap),
+                    (
+                        "ftalk",
+                        "Suppress ordinary dialogue",
+                        !o.on("Fullscreen dialogue"),
+                    ),
+                    ("fsnow", "Suppress seasonal effects", p.quiet_particles),
+                    ("fmon", "Slow optional monitoring", p.reduced),
+                ] {
+                    row!(k, t, yes(v))
+                }
             }
             if page == 5 {
                 sec!("Runtime");
@@ -1087,7 +1133,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.2");
+                row!("", "Installed version", "0.3.3");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1259,7 +1305,7 @@ impl Panel {
                 if d.save_error {
                     "Error • Could not save companion settings"
                 } else if self.note.is_empty() {
-                    "Saved   /   Sentinel 0.3.2"
+                    "Saved   /   Sentinel 0.3.3"
                 } else {
                     &self.note
                 },
@@ -1374,12 +1420,36 @@ impl Panel {
                             self.editor.detail = true;
                             self.scroll = 0
                         }
+                        "guard" => c.protection.enabled ^= true,
+                        "enter" => {
+                            c.protection.activate =
+                                (c.protection.activate as i32 + delta).clamp(2, 100) as u32
+                        }
+                        "recover" => {
+                            c.protection.recover =
+                                (c.protection.recover as i32 + delta).clamp(1, 99) as u32
+                        }
+                        "ramfps" => c.protection.cadence ^= true,
+                        "ramtalk" => c.protection.speech ^= true,
+                        "ramsnow" => c.protection.particles ^= true,
+                        "ramreact" => c.protection.reactions ^= true,
+                        "rammon" => c.protection.monitoring ^= true,
+                        "ramrem" => c.protection.reminders ^= true,
+                        "ramupdates" => c.protection.updates ^= true,
+                        "fpass" => c.protection.auto_pass ^= true,
+                        "frestore" => c.protection.restore ^= true,
+                        "ffps" => c.protection.cap ^= true,
+                        "ftalk" => c.awareness.adjust(19, 1),
+                        "fsnow" => c.protection.quiet_particles ^= true,
+                        "fmon" => c.protection.reduced ^= true,
                         "cancel" => self.action = 3,
                         _ if key.starts_with("ex") => {
                             self.note =
                                 self.editor
                                     .change(self.h, &key[2..], delta, d, &self.events, None);
-                            d.changed = true;
+                            if key != "exsnowtest" {
+                                d.changed = true;
+                            }
                         }
                         "opt18" => {
                             if let Some(i) =
@@ -1560,8 +1630,11 @@ impl Panel {
                 self.drag = None;
                 self.resize = false;
                 ReleaseCapture();
-                c.panel = Some([self.x, self.y, w, h]);
-                save(c);
+                let bounds = Some([self.x, self.y, w, h]);
+                if c.panel != bounds || !id.starts_with("ex") {
+                    c.panel = bounds;
+                    save(c);
+                }
             }
             _ => {
                 TranslateMessage(m);

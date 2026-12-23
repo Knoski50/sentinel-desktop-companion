@@ -30,7 +30,7 @@ jobs:
           if ($LASTEXITCODE) {throw 'Archive failed'}
           Compress-Archive dist/Sentinel.exe -DestinationPath dist/Sentinel-Portable-x64.zip -Force
           Push-Location dist
-          @('Sentinel-Setup-x64.exe','Sentinel-Portable-x64.zip','Sentinel-Source.zip') | ForEach-Object {
+          @('Sentinel.exe','Sentinel-Setup-x64.exe','Sentinel-Portable-x64.zip','Sentinel-Source.zip') | ForEach-Object {
             (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower() + '  ' + $_
           } | Set-Content SHA256SUMS.txt -Encoding ascii
           Pop-Location
@@ -39,6 +39,7 @@ jobs:
         with:
           name: windows-release
           path: |
+            dist/Sentinel.exe
             dist/Sentinel-Setup-x64.exe
             dist/Sentinel-Portable-x64.zip
             dist/Sentinel-Source.zip
@@ -58,4 +59,4 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" --verify-tag --repo "$env:GITHUB_REPOSITORY" --notes-file notes.md Sentinel-Setup-x64.exe Sentinel-Portable-x64.zip Sentinel-Source.zip SHA256SUMS.txt
+        run: gh release create "$env:GITHUB_REF_NAME" --verify-tag --repo "$env:GITHUB_REPOSITORY" --notes-file notes.md Sentinel.exe Sentinel-Setup-x64.exe Sentinel-Portable-x64.zip Sentinel-Source.zip SHA256SUMS.txt

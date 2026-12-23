@@ -375,19 +375,14 @@ impl Monitor {
             return;
         }
         e.power_sample(None, now);
-        let limited = m.full && (!o.on("Fullscreen dialogue") || !o.on("Dialogue") || m.high);
-        if limited && (!o.on("Fullscreen warnings") || !o.on("Dialogue") || m.high) {
-            self.readings = [None; 6];
-            self.available = [false; 3];
-            return;
-        }
-        let slow = m.high || m.profile == 1;
+
+        let slow = m.slow || m.profile == 1;
         let interval = if slow {
             30000
         } else {
             o.get("Sample seconds") as u64 * 1000
         };
-        if !limited && (o.on("monitor-network") || m.profile != 2 && o.on("monitor-media")) {
+        if o.on("monitor-network") || m.profile != 2 && o.on("monitor-media") {
             let worker = self.worker.get_or_insert_with(|| {
                 Worker::new(
                     h as usize,
@@ -421,7 +416,7 @@ impl Monitor {
             self.readings[2] = None;
         }
         if now >= self.power_due && o.on("monitor-power") {
-            self.readings[5] = power(e, o, now, !limited && m.profile != 2);
+            self.readings[5] = power(e, o, now, m.profile != 2);
             self.power_due = now + interval.min(5000);
             if let Some(v) = self.readings[5] {
                 self.success[5] = Some((v, now))
@@ -435,10 +430,7 @@ impl Monitor {
             self.next = now + interval;
             self.changed = true;
             self.readings[1] = o.on("monitor-usage").then_some(ram as i32);
-            if limited && o.on("monitor-usage") {
-                self.success[1] = Some((ram as i32, now));
-                e.warning("ram", self.readings[1], o.get("RAM %"), "%");
-            } else if !limited {
+            {
                 self.readings[0] = None;
                 let mut t: [FILETIME; 3] = zeroed();
                 if o.on("monitor-usage") && GetSystemTimes(&mut t[0], &mut t[1], &mut t[2]) != 0 {

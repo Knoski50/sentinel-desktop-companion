@@ -3,17 +3,26 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') {throw 'CI only'}
 $dir = "$env:LOCALAPPDATA\Programs\Sentinel"
 $prefs = "$env:LOCALAPPDATA\Sentinel"
+$prior = Join-Path $env:RUNNER_TEMP 'Sentinel-032.exe'
+Invoke-WebRequest 'https://github.com/Knoski50/sentinel-desktop-companion/releases/download/v0.3.2/Sentinel-Setup-x64.exe' -OutFile $prior -MaximumRetryCount 2
+if ((Get-FileHash $prior).Hash -ne 'b7cbddd46c79c37765aa0fdf63ce606abc51181afe89bfce15cdb0e28c19ddca') { throw 'Unexpected baseline installer' }
+$old = Start-Process $prior -ArgumentList /S -PassThru
+if (!$old.WaitForExit(60000) -or $old.ExitCode -ne 0 -or !(Test-Path "$dir\Sentinel.exe")) {throw '0.3.2 baseline install failed'}
 New-Item -ItemType Directory $prefs -Force | Out-Null
 Set-Content "$prefs\emblem.json" '{"profile":2,"width":167}' -Encoding ASCII
 $before = (Get-FileHash "$prefs\emblem.json").Hash
 $files = @('companion.json','history.json','skins\example\skin.json')
 New-Item -ItemType Directory "$prefs\skins\example" -Force | Out-Null
-foreach ($name in $files) { Set-Content "$prefs\$name" 'preserve' -Encoding ASCII }
+Set-Content "$prefs\companion.json" '{"toggle":1,"rules":[{"id":14,"name":"AC","trigger":"plug"}],"reminders":[{"name":"Review"}],"packs":[{"name":"Flight"}]}' -Encoding ASCII
+Set-Content "$prefs\history.json" '[[1,"Event","plug"]]' -Encoding ASCII
+Copy-Item examples\Midnight\skin.json "$prefs\skins\example\skin.json"
+$hashes = @{}
+foreach ($name in $files) { $hashes[$name] = (Get-FileHash "$prefs\$name").Hash }
 foreach ($i in 1,2) {
     $p = Start-Process dist\Sentinel-Setup-x64.exe -ArgumentList /S -PassThru
     if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) {throw 'Install failed'}
     if ((Get-FileHash "$dir\Sentinel.exe").Hash -ne (Get-FileHash dist\Sentinel.exe).Hash) {throw 'Wrong executable'}
-    foreach ($name in $files) { if ((Get-Content "$prefs\$name") -ne "preserve") { throw "Lost $name" } }
+    foreach ($name in $files) { if ((Get-FileHash "$prefs\$name").Hash -ne $hashes[$name]) { throw "Lost $name" } }
     if ($before -ne (Get-FileHash "$prefs\emblem.json").Hash) {throw 'Settings overwritten'}
 }
 

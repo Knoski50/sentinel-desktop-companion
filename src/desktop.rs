@@ -354,8 +354,9 @@ pub unsafe fn run() {
     let mut last_status = "";
     let mut until = 0;
 
-    let mut particles: Option<season::Burst> = None;
-    let mut previewing = false;
+    let mut particles = season::Effects::default();
+    let mut interaction = Interaction::default();
+    let mut pass = c.pass;
     let mut shown_key = String::new();
     let mut clock = 0u64;
     let mut prev = GetTickCount64();
@@ -403,7 +404,18 @@ pub unsafe fn run() {
                     64 + shortcut as u32,
                 ) != 0;
         }
-        if now >= next && profile != 3 {
+        let need_ram = profile != 3
+            && (c.protection.enabled
+                || (profile < 2
+                    && c.visible
+                    && !(full && c.fullscreen == 2)
+                    && c.awareness.on("Monitoring")
+                    && c.awareness.on("monitor-usage")));
+        if !need_ram {
+            next = 0;
+            ram = 0
+        }
+        if need_ram && now >= next {
             let mut mem: MEMORYSTATUSEX = zeroed();
             mem.dwLength = size_of_val(&mem) as _;
             if GlobalMemoryStatusEx(&mut mem) != 0 {
@@ -411,6 +423,13 @@ pub unsafe fn run() {
             }
             next = now + 5000;
         }
+        let prior = c.pass;
+        let effective = interaction.apply(&mut c, full);
+        if prior != c.pass {
+            save(&c)
+        }
+        dirty |= effective != pass;
+        pass = effective;
         let old = mode;
         mode.update(&c, ram, full);
         if logo.skin.intensity == 0 && logo.skin.id == c.emblem {
@@ -427,17 +446,19 @@ pub unsafe fn run() {
             SetTimer(h, 1, cadence, None);
         }
         let o = &c.awareness;
-        if old.full != mode.full || old.high != mode.high || old.hidden != mode.hidden {
+        if old.hidden != mode.hidden {
             monitor.reset(&mut engine);
         }
-        let safe = profile != 3 && !mode.high && !mode.full && !mode.hidden;
+        let safe = profile != 3 && !mode.no_updates && !mode.full && !mode.hidden;
         if updates.step(&c, safe, h, &mut dirty) {
             break;
         }
         monitor.poll(h, &mut engine, o, mode, now, ram);
         if now >= chat {
             chat = now + 1800000 + now % 900000;
-            if safe
+            if !mode.mute
+                && !mode.hidden
+                && (!full || o.on("Fullscreen dialogue"))
                 && profile == 0
                 && bubble.is_none()
                 && engine.events.is_empty()
@@ -449,7 +470,8 @@ pub unsafe fn run() {
                 engine.events.push(("ambient", String::new()));
             }
         }
-        let reactive = safe && profile <= 1 && mode.interval != 0;
+        let animated = profile <= 1 && mode.interval != 0 && !mode.hidden;
+        let reactive = animated && !mode.no_reactions && !full;
         let mut trigger = false;
         if old.full != mode.full {
             extra.event(
@@ -494,7 +516,7 @@ pub unsafe fn run() {
         }
         if !greeted {
             greeted = true;
-            if reactive && o.on("Dialogue") {
+            if reactive && !mode.mute && o.on("Dialogue") {
                 if let Some(p) = extra.pack().filter(|p| !p.greeting.is_empty()) {
                     if extra.speak.is_none() {
                         extra.speak = Some(("test", p.greeting.clone()))
@@ -616,6 +638,7 @@ pub unsafe fn run() {
             if profile == 3
                 || mode.hidden
                 || b.key == "test" && mode.full
+                || matches!(b.key, "reminder" | "urgent") && mode.no_reminders
                 || b.key == "reminder" && mode.full
                 || !matches!(b.key, "test" | "urgent" | "reminder") && !allowed(o, mode, b.key)
                 || (dirty || m.message == WM_TIMER && m.wParam == 3 || m.message == WM_MOUSEMOVE)
@@ -687,18 +710,13 @@ pub unsafe fn run() {
                 c.emblem = logo.skin.id.clone();
                 surface = Surface::new(logo.w, logo.h)
             }
-            if (mode.full || c.pass || mode.hidden) && drag.take().is_some() {
+            if (pass || mode.hidden) && drag.take().is_some() {
                 ReleaseCapture();
             }
             SetWindowLongW(
                 h,
                 GWL_EXSTYLE,
-                (BASE
-                    | if c.pass || mode.full {
-                        WS_EX_TRANSPARENT
-                    } else {
-                        0
-                    }) as _,
+                (BASE | if pass { WS_EX_TRANSPARENT } else { 0 }) as _,
             );
             SetWindowPos(
                 h,
@@ -713,24 +731,13 @@ pub unsafe fn run() {
                 ShowWindow(h, SW_HIDE);
             }
         }
-        let preview = take(&mut extra.seasonal.preview);
-        let clear_particles = particles.as_ref().is_some_and(|v| {
-            !reactive || v.expired(now) || (!previewing && !extra.seasonal.enabled)
-        });
-        if clear_particles {
-            particles = None;
-            dirty = true;
-        }
-        if reactive && (preview || trigger && particles.is_none()) {
-            use chrono::Datelike;
-            previewing = preview;
-            particles = Some(season::Burst::new(
-                &extra.seasonal,
-                chrono::Local::now().month(),
-                now,
-            ));
-        }
-        if !mode.hidden && (dirty || m.message == WM_TIMER && m.wParam == 2) {
+        let particle_frame = particles.advance(
+            &mut extra.seasonal,
+            now,
+            animated && !mode.no_particles,
+            trigger,
+        );
+        if !mode.hidden && (particle_frame || dirty || m.message == WM_TIMER && m.wParam == 2) {
             let effect = extra.reaction.as_ref().and_then(|(at, p)| {
                 let f = now.saturating_sub(*at) as f32 / p.duration.clamp(200, 5000) as f32;
                 (f < 1.).then(|| {
@@ -744,11 +751,11 @@ pub unsafe fn run() {
                 extra.reaction = None
             }
             let changed = logo.react(&c, mode, clock, surface.bytes(), effect);
-            if let Some(burst) = particles.as_mut() {
+            if let Some(burst) = particles.visible() {
                 burst.draw(now, logo.w, logo.h, surface.bytes());
                 surface.present(h, x, y);
                 burst.restore(surface.bytes());
-            } else if changed || old.hidden || clear_particles {
+            } else if changed || old.hidden || particle_frame {
                 surface.present(h, x, y)
             }
             if dirty {
@@ -767,13 +774,7 @@ pub unsafe fn run() {
                     Some(false) => "battery",
                     None => "unknown",
                 };
-                let suspended = profile == 3
-                    || mode.hidden
-                    || !o.on("Monitoring")
-                    || mode.full
-                        && (mode.high
-                            || !o.on("Dialogue")
-                            || !o.on("Fullscreen dialogue") && !o.on("Fullscreen warnings"));
+                let suspended = profile == 3 || mode.hidden || !o.on("Monitoring");
                 let polling = if profile == 2 && !suspended {
                     "AC 5s + network".into()
                 } else if suspended {
@@ -781,12 +782,12 @@ pub unsafe fn run() {
                 } else {
                     format!(
                         "{}s • heat {}s • AC 5s",
-                        if mode.high || profile == 1 {
+                        if mode.slow || profile == 1 {
                             30
                         } else {
                             o.get("Sample seconds")
                         },
-                        if mode.high || profile == 1 {
+                        if mode.slow || profile == 1 {
                             60
                         } else {
                             o.get("Sensor seconds")
@@ -857,7 +858,7 @@ pub unsafe fn run() {
             p.draw(
                 &c,
                 mode,
-                clock,
+                now,
                 dirty
                     || refresh && matches!(p.page, 5 | 8 | 9 | 10)
                     || (monitor.changed || serial != engine.serial) && matches!(p.page, 0 | 2),
@@ -954,7 +955,7 @@ pub unsafe fn run() {
                     full = fullscreen();
                 }
             }
-            WM_LBUTTONDOWN if !mode.full && !c.pass => {
+            WM_LBUTTONDOWN if !pass => {
                 SetCapture(h);
                 drag = Some((pt.x - x, pt.y - y));
             }

@@ -23,7 +23,7 @@ pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Typewriter", 1, 0, 1, 1),
     ("Repeat cooldown", 15, 5, 120, 5),
     ("Personality", 0, 0, 2, 1),
-    ("Fullscreen dialogue", 0, 0, 1, 1),
+    ("Fullscreen dialogue", 1, 0, 1, 1),
     ("Fullscreen warnings", 0, 0, 1, 1),
     ("Logging", 0, 0, 1, 1),
 ];
@@ -73,7 +73,7 @@ pub fn allowed(o: &Options, m: Mode, k: &str) -> bool {
             ))
         && (m.profile == 0 || !matches!(k, "idle" | "ambient"))
         && !m.hidden
-        && !m.high
+        && (!m.mute || k == "ram")
         && o.on("Monitoring")
         && o.on("Dialogue")
         && o.on(k)
@@ -236,7 +236,7 @@ impl Engine {
                 .retain(|(_, k, _, _)| family(k) != family(key) && !(key == "plug" && *k == "low"));
             let reason = if m.hidden {
                 "hidden"
-            } else if m.high {
+            } else if m.mute && key != "ram" {
                 "RAM saver"
             } else if !o.on("Monitoring") {
                 "monitoring off"
@@ -393,6 +393,8 @@ mod tests {
         assert_eq!(e.choose(&o, m, 500).unwrap().0, "wifi_on");
         e.wifi("C".into());
         assert_eq!(e.choose(&o, m, 20000).unwrap().0, "wifi_change");
+        let mut o = o.clone();
+        o.0.insert("Fullscreen dialogue".into(), 0);
         m.full = true;
         e.wifi("".into());
         assert!(e.choose(&o, m, 90000).is_none());
@@ -463,19 +465,21 @@ mod regression {
     #[test]
     fn urgent_overrides_chatter() {
         let mut e = Engine::new(41);
-        let mut o = Options::default();
+        let o = Options::default();
         let mut m = Mode::default();
         e.events.push(("music", String::new()));
         assert!(e.choose(&o, m, 1).is_some());
         e.events.push(("low", "12%".into()));
         assert!(e.choose(&o, m, 2).unwrap().1.contains("12%"));
+        let mut o = o.clone();
+        o.0.insert("Fullscreen dialogue".into(), 0);
         m.full = true;
         assert!(!allowed(&o, m, "low"));
         o.0.insert("Fullscreen warnings".into(), 1);
         assert!(allowed(&o, m, "low") && !allowed(&o, m, "wifi_on"));
-        m.high = true;
+        m.mute = true;
         assert!(!allowed(&o, m, "low"));
-        m.high = false;
+        m.mute = false;
         m.hidden = true;
         assert!(!allowed(&o, m, "low"));
     }
@@ -603,6 +607,8 @@ mod ac_tests {
         e.ac.notify(2, 800);
         e.ac.notify(1, 900);
         e.power_sample(None, 1400);
+        let mut o = o.clone();
+        o.0.insert("Fullscreen dialogue".into(), 0);
         m.full = true;
         assert!(e.choose(&o, m, 1400).is_none());
         assert!(e.decision.contains("fullscreen"));
@@ -632,7 +638,8 @@ mod diagnostics_tests {
     #[test]
     fn fullscreen_does_not_defer_events() {
         let mut e = Engine::new(17);
-        let o = Options::default();
+        let mut o = Options::default();
+        o.0.insert("Fullscreen dialogue".into(), 0);
         e.events.push(("plug", String::new()));
         assert!(e
             .choose(

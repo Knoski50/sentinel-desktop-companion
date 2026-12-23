@@ -4,9 +4,72 @@ pub mod season;
 pub mod skin;
 pub const PROFILES: [&str; 4] = ["Active", "Balanced (legacy)", "Eco (legacy)", "Silent"];
 use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Protection {
+    pub enabled: bool,
+    pub activate: u32,
+    pub recover: u32,
+    pub cadence: bool,
+    pub speech: bool,
+    pub particles: bool,
+    pub monitoring: bool,
+    pub reminders: bool,
+    pub updates: bool,
+    pub reactions: bool,
+    pub auto_pass: bool,
+    pub restore: bool,
+    pub cap: bool,
+    pub quiet_particles: bool,
+    pub reduced: bool,
+}
+impl Default for Protection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            activate: 80,
+            recover: 75,
+            cadence: true,
+            speech: true,
+            particles: true,
+            monitoring: true,
+            reminders: true,
+            updates: true,
+            reactions: true,
+            auto_pass: true,
+            restore: true,
+            cap: true,
+            quiet_particles: false,
+            reduced: false,
+        }
+    }
+}
+#[derive(Default)]
+pub struct Interaction {
+    previous: Option<bool>,
+}
+impl Interaction {
+    pub fn apply(&mut self, c: &mut Config, full: bool) -> bool {
+        if full && c.protection.auto_pass {
+            self.previous.get_or_insert(c.pass);
+            true
+        } else {
+            if let Some(before) = self.previous.take() {
+                c.pass = if c.protection.restore || full {
+                    before
+                } else {
+                    true
+                }
+            }
+            c.pass
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub protection: Protection,
     pub emblem: String,
     pub dialogue_skin: String,
     pub panel: Option<[i32; 4]>,
@@ -30,6 +93,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            protection: Protection::default(),
             emblem: "crimson".into(),
             dialogue_skin: "rog-tactical".into(),
             panel: None,
@@ -55,6 +119,11 @@ impl Default for Config {
 impl Config {
     pub fn clamp(&mut self) {
         self.profile = self.profile.min(3);
+        self.protection.activate = self.protection.activate.clamp(2, 100);
+        self.protection.recover = self
+            .protection
+            .recover
+            .clamp(1, self.protection.activate - 1);
         self.shortcut = self.shortcut.min(26);
         if let Some(v) = self.awareness.0.remove("Quiet seconds") {
             self.awareness
@@ -77,6 +146,13 @@ impl Config {
 pub struct Mode {
     pub profile: u8,
     pub high: bool,
+    pub slow: bool,
+    pub mute: bool,
+    pub no_particles: bool,
+    pub no_reactions: bool,
+    pub no_reminders: bool,
+    pub no_updates: bool,
+    pub capped: bool,
     pub full: bool,
     pub hidden: bool,
     pub interval: u32,
@@ -84,7 +160,15 @@ pub struct Mode {
 impl Mode {
     pub fn update(&mut self, c: &Config, ram: u32, full: bool) {
         self.profile = c.profile;
-        self.high = ram >= 80 || self.high && ram >= 75;
+        let p = c.protection;
+        self.high = p.enabled && (ram >= p.activate || self.high && ram >= p.recover);
+        self.mute = self.high && p.speech;
+        self.no_particles = self.high && p.particles || full && p.quiet_particles;
+        self.no_reactions = self.high && p.reactions;
+        self.no_reminders = self.high && p.reminders;
+        self.no_updates = self.high && p.updates;
+        self.slow = self.high && p.monitoring || full && p.reduced;
+        self.capped = self.high && p.cadence || full && p.cap;
         self.full = full;
         self.hidden = !c.visible || full && c.fullscreen == 2;
         self.interval = if c.profile == 3
@@ -97,7 +181,7 @@ impl Mode {
             0
         } else if c.profile == 2 {
             167
-        } else if c.profile == 1 || self.high || full {
+        } else if c.profile == 1 || self.capped {
             84
         } else {
             42
@@ -221,7 +305,11 @@ impl Emblem {
         effect: Option<(u32, u32)>,
     ) -> bool {
         let effect = effect.filter(|_| {
-            mode.profile <= 1 && !mode.full && !mode.high && !mode.hidden && mode.interval > 0
+            mode.profile <= 1
+                && !mode.full
+                && !mode.no_reactions
+                && !mode.hidden
+                && mode.interval > 0
         });
         let phase = if mode.interval == 0 {
             0.5
@@ -240,7 +328,7 @@ impl Emblem {
             && c.glow > 0
             && mode.profile == 0
             && !mode.full
-            && !mode.high
+            && !mode.capped
             && t > 2.68
         {
             ((t - 2.68) * 4.2 * self.w as f64) as i32
@@ -304,6 +392,7 @@ mod tests {
     fn modes() {
         let mut c = Config::default();
         let mut m = Mode::default();
+        c.protection.enabled = true;
         for (ram, i) in [(79, 42), (80, 84), (75, 84), (74, 42)] {
             m.update(&c, ram, false);
             assert_eq!(m.interval, i)
@@ -370,5 +459,61 @@ fn stable_versions() {
     assert!(newer("v0.3.10"));
     for tag in ["0.3", "v0.2.2", "v0.2.2+build", "v0.3.0-rc.1", "v0.2.1"] {
         assert!(!newer(tag))
+    }
+}
+
+#[test]
+fn independent_protection() {
+    let mut c: Config =
+        serde_json::from_str(r#"{"width":162,"profile":0,"pass":false,"awareness":{"RAM %":81}}"#)
+            .unwrap();
+    let mut m = Mode::default();
+    m.update(&c, 99, false);
+    assert_eq!(m.interval, 42);
+    assert!(!m.high && !m.no_particles && !m.mute && !m.slow && !m.no_updates && !m.no_reminders);
+    m.update(&c, 99, true);
+    assert!(dialogue::allowed(&c.awareness, m, "plug"));
+    assert_eq!(m.interval, 84);
+    assert!(!m.no_particles && !m.slow);
+    c.protection.cap = false;
+    c.protection.enabled = true;
+    c.protection.activate = 90;
+    c.protection.recover = 70;
+    c.protection.cadence = false;
+    m.update(&c, 89, true);
+    assert_eq!(m.interval, 42);
+    m.update(&c, 90, true);
+    assert!(m.high && m.mute && m.no_particles && m.slow);
+    assert_eq!(m.interval, 42);
+    assert!(dialogue::allowed(&c.awareness, m, "ram"));
+    m.update(&c, 70, false);
+    assert!(m.high);
+    m.update(&c, 69, false);
+    assert!(!m.high);
+    let saved: Config = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+    assert_eq!(saved.width, 162);
+    assert_eq!(saved.protection.recover, 70);
+    assert_eq!(saved.awareness.get("RAM %"), 81);
+    c.profile = 3;
+    m.update(&c, 99, true);
+    assert_eq!(m.interval, 0);
+}
+#[test]
+fn fullscreen_restore() {
+    for initial in [false, true] {
+        let mut c = Config {
+            pass: initial,
+            ..Config::default()
+        };
+        let mut i = Interaction::default();
+        assert!(i.apply(&mut c, true));
+        assert!(i.apply(&mut c, true));
+        assert_eq!(i.apply(&mut c, false), initial);
+        c.protection.auto_pass = false;
+        assert_eq!(i.apply(&mut c, true), initial);
+        c.protection.auto_pass = true;
+        c.protection.restore = false;
+        assert!(i.apply(&mut c, true));
+        assert!(i.apply(&mut c, false));
     }
 }
