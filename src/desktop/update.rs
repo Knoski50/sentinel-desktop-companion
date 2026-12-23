@@ -64,8 +64,8 @@ impl Updates {
         ];
         v.extend(self.details.clone());
         if self.latest.is_empty() {
-            v.push("Private repository • Windows Credential Manager".into());
-            v.push("Generic credential   Sentinel.GitHub".into());
+            v.push("GitHub   /   Stable releases".into());
+            v.push("Knoski50 / sentinel-desktop-companion".into());
         }
         if c.profile == 3 {
             v.push("Checks paused in Silent".into())
@@ -169,10 +169,7 @@ impl Updates {
         let now = stamp();
         self.due = now + 86400;
         record("attempt", now);
-        let Some(token) = (unsafe { credential() }) else {
-            self.status = "GitHub credential required".into();
-            return false;
-        };
+        let token = unsafe { credential() }.unwrap_or_default();
         self.status = if install {
             "Downloading…"
         } else {

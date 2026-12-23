@@ -167,8 +167,32 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             PostMessageW(h, WM_APP + 5, m as _, w as _);
             1
         }
+        WM_SIZE => {
+            if w != SIZE_MINIMIZED as usize {
+                PostMessageW(h, WM_APP + 8, w, l);
+            }
+            0
+        }
+        WM_DPICHANGED => {
+            if l != 0 && GetWindowTextLengthW(h) == 17 {
+                let r = *(l as *const RECT);
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                PostMessageW(h, WM_APP + 9, w, 0);
+            } else {
+                PostMessageW(h, WM_APP + 1, m as usize, 0);
+            }
+            0
+        }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
-        WM_APP | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_CLOSE => {
+        WM_APP | WM_DISPLAYCHANGE | WM_CLOSE => {
             PostMessageW(h, WM_APP + 1, m as usize, l);
             0
         }
@@ -255,6 +279,8 @@ pub unsafe fn run() {
                 .eq_ignore_ascii_case(&p.to_string_lossy())
         });
     }
+    c.emblem = skin::load(&c.emblem, "emblem").id;
+    c.dialogue_skin = skin::load(&c.dialogue_skin, "dialogue").id;
     if c.pos.is_none() {
         place(&mut c)
     }
@@ -297,6 +323,8 @@ pub unsafe fn run() {
     monitor.usb_registered = !usb.is_null();
     let mut power_sub = Some(sub);
     let mut profile = 255;
+    let mut events = Vec::<String>::new();
+    let mut speeches = Vec::<String>::new();
     let mut shortcut = 255;
     let mut bound = true;
     let mut updates = update::Updates::default();
@@ -306,14 +334,14 @@ pub unsafe fn run() {
     let mut ram = 0;
     let mut next = 0;
     let mut full = fullscreen();
-    let mut logo = Emblem::new(c.width);
+    let mut logo = Emblem::styled(c.width, skin::load(&c.emblem, "emblem"), false);
     let mut surface = Surface::new(logo.w, logo.h);
     let mut width = c.width;
     let mut m: MSG = zeroed();
     SetTimer(h, 1, 500, None);
     let mut panel: Option<Panel> = None;
     if std::env::args().any(|a| a == "--settings") {
-        panel = Some(Panel::open())
+        panel = Some(Panel::open(&c))
     }
     let mut simulation: Option<String> = None;
     let mut heartbeat = 500;
@@ -329,14 +357,14 @@ pub unsafe fn run() {
             next = 0;
             monitor.reset(&mut engine);
             monitor = monitor::Monitor::default();
-            if profile >= 2 && !usb.is_null() {
+            if (profile >= 2 || !c.awareness.on("monitor-usb")) && !usb.is_null() {
                 UnregisterDeviceNotification(usb);
                 usb = null_mut()
             }
-            if profile < 2 && usb.is_null() {
+            if profile < 2 && c.awareness.on("monitor-usb") && usb.is_null() {
                 usb = monitor::Monitor::register(h)
             }
-            if profile == 3 {
+            if profile == 3 || !c.awareness.on("monitor-power") {
                 power_sub.take();
             } else if power_sub.is_none() {
                 let (s, r) = monitor::subscriptions(h);
@@ -368,6 +396,9 @@ pub unsafe fn run() {
         }
         let old = mode;
         mode.update(&c, ram, full);
+        if logo.skin.intensity == 0 && logo.skin.id == c.emblem {
+            mode.interval = 0;
+        }
         dirty |= old != mode;
         let cadence = if !c.visible { 5000 } else { 500 };
         if cadence != heartbeat {
@@ -389,6 +420,7 @@ pub unsafe fn run() {
                 && profile == 0
                 && bubble.is_none()
                 && engine.events.is_empty()
+                && o.on("monitor-activity")
                 && o.on("idle")
                 && o.on("Monitoring")
                 && o.on("Dialogue")
@@ -403,6 +435,13 @@ pub unsafe fn run() {
         } else {
             message
         };
+        if serial != engine.serial {
+            events.insert(
+                0,
+                format!("{}    /    {}", engine.last_event, engine.decision),
+            );
+            events.truncate(8)
+        }
         if serial != engine.serial && o.on("Logging") {
             use std::io::Write;
             let path = file().with_file_name("events.log");
@@ -433,7 +472,17 @@ pub unsafe fn run() {
         };
         if let Some((k, line)) = message {
             bubble.take();
-            bubble = Some(bubble::Bubble::new(h, k, line, o, now));
+            bubble = Some(bubble::Bubble::new(h, k, line, &c, now));
+        }
+        if dirty {
+            if let Some(b) = &mut bubble {
+                if b.style() != c.dialogue_skin {
+                    let key = b.key;
+                    let text = b.content();
+                    bubble.take();
+                    bubble = Some(bubble::Bubble::new(h, key, text, &c, now));
+                }
+            }
         }
         if let Some(b) = &mut bubble {
             if profile == 3
@@ -447,6 +496,8 @@ pub unsafe fn run() {
             } else if let Some(line) = b.displayed() {
                 engine.displayed(b.key, now, o);
                 if engine.last_line != line {
+                    speeches.insert(0, line.into());
+                    speeches.truncate(5);
                     engine.last_line = line.into()
                 }
             }
@@ -465,9 +516,10 @@ pub unsafe fn run() {
         }
         let (x, y) = c.pos.unwrap();
         if dirty {
-            if width != c.width {
+            if width != c.width || logo.skin.id != c.emblem {
                 width = c.width;
-                logo = Emblem::new(width);
+                logo = Emblem::styled(width, skin::load(&c.emblem, "emblem"), false);
+                c.emblem = logo.skin.id.clone();
                 surface = Surface::new(logo.w, logo.h)
             }
             if (mode.full || c.pass || mode.hidden) && drag.take().is_some() {
@@ -593,15 +645,24 @@ pub unsafe fn run() {
             }
             if dirty {
                 p.bound = bound;
-                if p.page == 8 {
+                if matches!(p.page, 0 | 6) {
                     p.info = updates.info(&c)
                 }
+            }
+            if p.serial != engine.serial || p.history.len() != events.len() {
+                p.serial = engine.serial;
+                p.history = events.clone();
+            }
+            if p.speech.first() != speeches.first() {
+                p.speech = speeches.clone();
             }
             p.draw(
                 &c,
                 mode,
                 clock,
-                dirty || refresh && matches!(p.page, 4 | 5),
+                dirty
+                    || refresh && p.page == 5
+                    || (monitor.changed || serial != engine.serial) && matches!(p.page, 0 | 2),
                 &monitor,
             );
         }
@@ -616,7 +677,12 @@ pub unsafe fn run() {
             continue;
         }
         if m.hwnd == h && profile != 3 && c.awareness.on("Monitoring") && !mode.hidden {
-            monitor.notice(&m, GetTickCount64(), &mut engine);
+            if (m.message != WM_APP + 6
+                && !(m.message == WM_APP + 5 && m.wParam == WM_POWERBROADCAST as usize))
+                || c.awareness.on("monitor-power")
+            {
+                monitor.notice(&m, GetTickCount64(), &mut engine);
+            }
         }
         if m.message >= WM_APP + 3 && m.message <= WM_APP + 6 {
             continue;
@@ -628,6 +694,9 @@ pub unsafe fn run() {
         if let Some(p) = &mut panel {
             if m.hwnd == p.h {
                 let close = p.handle(&m, &mut c);
+                if std::mem::take(&mut p.restart) {
+                    profile = 255;
+                }
                 test |= std::mem::take(&mut p.test);
                 simulation = p.simulate.take();
                 if p.action != 0 {
@@ -737,7 +806,7 @@ pub unsafe fn run() {
                 match selection {
                     1 => {
                         if panel.is_none() {
-                            panel = Some(Panel::open())
+                            panel = Some(Panel::open(&c))
                         }
                     }
                     2 => c.visible = !c.visible,

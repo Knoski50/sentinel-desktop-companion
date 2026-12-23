@@ -1,10 +1,4 @@
 use super::*;
-const RED: u32 = 0x4333f5;
-const TEXT: u32 = 0xf7f6f6;
-const MUTED: u32 = 0xaaa4a6;
-const W: i32 = 698;
-const H: i32 = 548;
-const NAV: [usize; 7] = [0, 1, 2, 7, 5, 8, 9];
 pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r: i32) {
     let b = CreateSolidBrush(col);
     let old = SelectObject(dc, b);
@@ -14,462 +8,1348 @@ pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r:
     SelectObject(dc, pen);
     DeleteObject(b);
 }
-unsafe fn label(
-    dc: HDC,
-    text: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    size: i32,
-    color: u32,
-    style: u32,
-) {
-    let f = CreateFontW(
-        -size,
-        0,
-        0,
-        0,
-        if size >= 20 || size <= 12 { 650 } else { 450 },
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        4,
-        0,
-        w!("Segoe UI"),
-    );
-    let old = SelectObject(dc, f);
-    SetBkMode(dc, TRANSPARENT as _);
-    SetTextColor(dc, color);
-    DrawTextW(
-        dc,
-        wide(text).as_ptr(),
-        -1,
-        &mut RECT {
-            left: x,
-            top: y,
-            right: x + width,
-            bottom: y + 28,
-        },
-        style | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
-    );
-    SelectObject(dc, old);
-    DeleteObject(f);
+use sentinel::dialogue::{lines, ROWS};
+use std::collections::HashMap;
+const PAGES: [&str; 8] = [
+    "Overview",
+    "Appearance",
+    "Monitoring",
+    "Dialogue",
+    "Performance",
+    "Diagnostics",
+    "Updates",
+    "Settings",
+];
+const WHITE: u32 = 0xf6f6fa;
+const DIM: u32 = 0xa3a4b1;
+const RED: u32 = 0xff4759;
+const CARD: u32 = 0x1d1e24;
+const EDGE: u32 = 0x303139;
+const BG: u32 = 0x111216;
+type Area = (i32, i32, i32, i32);
+fn inside(a: Area, x: i32, y: i32) -> bool {
+    x >= a.0 && x < a.0 + a.2 && y >= a.1 && y < a.1 + a.3
+}
+struct Canvas {
+    buf: Surface,
+    d: i32,
+    fonts: HashMap<(i32, bool, String), HFONT>,
+    hits: Vec<(Area, String)>,
+    mouse: (i32, i32),
+    fade: i32,
+}
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            for f in self.fonts.values() {
+                DeleteObject(*f);
+            }
+        }
+    }
+}
+impl Canvas {
+    fn px(&self, x: i32) -> i32 {
+        (x * self.d).div_euclid(96)
+    }
+    fn width(&self) -> i32 {
+        self.buf.w * 96 / self.d
+    }
+    fn height(&self) -> i32 {
+        self.buf.h * 96 / self.d
+    }
+    unsafe fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, color: u32) {
+        let (l, t, b, e) = (self.px(x), self.px(y), self.px(x + w), self.px(y + h));
+        if e <= 0 || t >= self.buf.h || b <= l || e <= t {
+            return;
+        }
+        let r = self.px(r).min((b - l) / 2).min((e - t) / 2);
+        let stride = self.buf.w;
+        let height = self.buf.h;
+        GdiFlush();
+        let p =
+            std::slice::from_raw_parts_mut(self.buf.p.cast::<u32>(), (stride * height) as usize);
+        for j in t.max(0)..e.min(height) {
+            let dy = (r - (j - t).min(e - 1 - j)).max(0);
+            let dx = if dy == 0 {
+                0.
+            } else {
+                r as f32 - ((r * r) as f32 - (dy as f32 - 0.5).powi(2)).sqrt()
+            };
+            let a = l + dx.ceil() as i32;
+            let z = b - dx.ceil() as i32;
+            let row = &mut p[(j * stride) as usize..((j + 1) * stride) as usize];
+            if a.max(0) < z.min(stride) {
+                row[a.max(0) as usize..z.min(stride) as usize].fill(color)
+            }
+            if dx.fract() > 0. {
+                for k in [a - 1, z] {
+                    if let Some(v) = row.get_mut(k as usize) {
+                        *v = mix(color, *v, (dx.fract() * 100.) as u32)
+                    }
+                }
+            }
+        }
+    }
+    unsafe fn text(
+        &mut self,
+        s: &str,
+        x: i32,
+        y: i32,
+        w: i32,
+        size: i32,
+        col: u32,
+        bold: bool,
+        align: u32,
+    ) {
+        self.face(s, x, y, w, size, col, bold, align, "Segoe UI")
+    }
+    unsafe fn face(
+        &mut self,
+        s: &str,
+        x: i32,
+        y: i32,
+        w: i32,
+        size: i32,
+        col: u32,
+        bold: bool,
+        align: u32,
+        family: &str,
+    ) {
+        if y + size + 10 < 0 || y > self.height() || w <= 0 {
+            return;
+        }
+        let sz = self.px(size);
+        let f = *self
+            .fonts
+            .entry((sz, bold, family.into()))
+            .or_insert_with(|| {
+                CreateFontW(
+                    -sz,
+                    0,
+                    0,
+                    0,
+                    if bold { 650 } else { 400 },
+                    0,
+                    0,
+                    0,
+                    1,
+                    7,
+                    0,
+                    4,
+                    0,
+                    wide(family).as_ptr(),
+                )
+            });
+        let dc = self.buf.dc;
+        let old = SelectObject(dc, f);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, col.swap_bytes() >> 8);
+        DrawTextW(
+            dc,
+            wide(s).as_ptr(),
+            -1,
+            &mut RECT {
+                left: self.px(x),
+                top: self.px(y),
+                right: self.px(x + w),
+                bottom: self.px(y + size + 9),
+            },
+            DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | align,
+        );
+        SelectObject(dc, old);
+    }
+    fn hit(&mut self, a: Area, id: &str) -> bool {
+        self.hits.push((a, id.into()));
+        inside(a, self.mouse.0, self.mouse.1)
+    }
+    unsafe fn tile(&mut self, a: Area, id: &str, on: bool) {
+        let (x, y, w, h) = a;
+        let hover = self.hit(a, id);
+        let bg = if on { 0x301d25 } else { CARD };
+        self.rect(x, y, w, h, 10, if on { RED } else { EDGE });
+        self.rect(
+            x + 1,
+            y + 1,
+            w - 2,
+            h - 2,
+            9,
+            if hover {
+                mix(bg, 0x484751, self.fade as u32)
+            } else {
+                bg
+            },
+        );
+    }
+    unsafe fn button(&mut self, a: Area, id: &str, t: &str, on: bool) {
+        self.tile(a, id, on);
+        self.text(
+            t,
+            a.0 + 5,
+            a.1 + (a.3 - 23) / 2,
+            a.2 - 10,
+            14,
+            if on { RED } else { WHITE },
+            true,
+            DT_CENTER,
+        )
+    }
+    unsafe fn section(&mut self, x: i32, y: &mut i32, w: i32, t: &str) {
+        *y += 10;
+        self.text(t, x, *y, w, 15, WHITE, true, 0);
+        *y += 33;
+    }
+    unsafe fn row(&mut self, x: i32, y: &mut i32, w: i32, id: &str, t: &str, v: &str) {
+        let a = (x, *y, w, 44);
+        let hot = !id.is_empty() && self.hit(a, id);
+        self.rect(
+            x,
+            *y,
+            w,
+            44,
+            8,
+            if hot {
+                mix(CARD, 0x454651, self.fade as u32)
+            } else {
+                CARD
+            },
+        );
+        let toggle = matches!(v, "On" | "Off");
+        let space = if toggle {
+            70
+        } else if id.is_empty() {
+            w / 2
+        } else {
+            (w / 2).min(220)
+        };
+        self.text(t, x + 16, *y + 10, w - space - 20, 14, WHITE, false, 0);
+        if toggle {
+            let on = v == "On";
+            self.rect(
+                x + w - 56,
+                *y + 12,
+                38,
+                20,
+                10,
+                if on { RED } else { 0x494b55 },
+            );
+            self.rect(x + w - if on { 35 } else { 53 }, *y + 15, 14, 14, 7, WHITE)
+        } else if !id.is_empty() {
+            self.text("−", x + w - space, *y + 6, 28, 19, DIM, false, DT_CENTER);
+            self.text(
+                v,
+                x + w - space + 29,
+                *y + 10,
+                space - 74,
+                14,
+                WHITE,
+                true,
+                DT_CENTER,
+            );
+            self.text("+", x + w - 40, *y + 6, 28, 19, DIM, false, DT_CENTER);
+            self.hits
+                .push(((x + w - space, *y, space / 2, 44), format!("-{id}")));
+        } else {
+            self.text(
+                v,
+                x + w - space,
+                *y + 10,
+                space - 14,
+                14,
+                DIM,
+                false,
+                DT_RIGHT,
+            )
+        }
+        *y += 48;
+    }
+    unsafe fn icon(&mut self, i: usize, x: i32, y: i32, c: u32) {
+        let lines: &[(i32, i32, i32, i32)] = match i {
+            0 => {
+                for a in [0, 10] {
+                    for b in [0, 10] {
+                        self.rect(x + a, y + b, 7, 7, 2, c)
+                    }
+                }
+                return;
+            }
+            1 => &[
+                (1, 13, 13, 1),
+                (13, 1, 17, 5),
+                (17, 5, 5, 17),
+                (5, 17, 1, 17),
+                (1, 17, 1, 13),
+                (10, 4, 14, 8),
+            ],
+            2 => &[
+                (0, 9, 4, 9),
+                (4, 9, 7, 2),
+                (7, 2, 11, 16),
+                (11, 16, 14, 9),
+                (14, 9, 18, 9),
+            ],
+            3 => &[
+                (1, 2, 17, 2),
+                (17, 2, 17, 13),
+                (17, 13, 8, 13),
+                (8, 13, 3, 17),
+                (3, 17, 3, 13),
+                (3, 13, 1, 13),
+                (1, 13, 1, 2),
+                (6, 7, 12, 7),
+            ],
+            4 => &[
+                (1, 15, 1, 8),
+                (1, 8, 5, 3),
+                (5, 3, 13, 3),
+                (13, 3, 17, 8),
+                (17, 8, 17, 15),
+                (17, 15, 1, 15),
+                (8, 12, 13, 7),
+            ],
+            5 => &[(2, 16, 2, 10), (8, 16, 8, 2), (14, 16, 14, 6)],
+            6 => &[
+                (9, 1, 9, 12),
+                (4, 7, 9, 12),
+                (9, 12, 14, 7),
+                (1, 13, 1, 17),
+                (1, 17, 17, 17),
+                (17, 17, 17, 13),
+            ],
+            _ => {
+                for (a, b) in [(4, 3), (12, 9), (7, 15)] {
+                    self.rect(x, y + b, 18, 2, 1, c);
+                    self.rect(x + a, y + b - 2, 5, 6, 2, c)
+                }
+                return;
+            }
+        };
+        let scale = self.d as f32 / 96.;
+        let sx = self.px(x);
+        let sy = self.px(y);
+        let stride = self.buf.w;
+        GdiFlush();
+        let pixels = self.buf.bytes();
+        for &(a, b, u, v) in lines {
+            let (dx, dy) = ((u - a) as f32, (v - b) as f32);
+            for j in -2..(20. * scale) as i32 {
+                for k in -2..(20. * scale) as i32 {
+                    let (xx, yy) = (k as f32 / scale - a as f32, j as f32 / scale - b as f32);
+                    let t = ((xx * dx + yy * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                    let alpha = (0.5
+                        + scale * (0.85 - ((xx - dx * t).powi(2) + (yy - dy * t).powi(2)).sqrt()))
+                    .clamp(0., 1.);
+                    if alpha > 0. {
+                        let pos = (((sy + j) * stride + sx + k) * 4) as usize;
+                        if let Some(p) = pixels.get_mut(pos..pos + 4) {
+                            let m = mix(
+                                u32::from_le_bytes(p.try_into().unwrap()),
+                                c,
+                                (alpha * 100.) as u32,
+                            );
+                            p.copy_from_slice(&m.to_le_bytes())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+fn mix(a: u32, b: u32, t: u32) -> u32 {
+    let mut v = 0;
+    for k in [0, 8, 16] {
+        v |= ((((a >> k) & 255) * (100 - t) + ((b >> k) & 255) * t) / 100) << k
+    }
+    v
+}
+struct Art {
+    logo: Emblem,
+    s: Surface,
+}
+impl Art {
+    unsafe fn new(k: skin::Skin, w: i32, thumb: bool) -> Self {
+        let logo = Emblem::styled(w, k, thumb);
+        let s = Surface::new(logo.w, logo.h);
+        Self { logo, s }
+    }
+    unsafe fn draw(&mut self, b: &Canvas, a: Area, c: &Config, m: Mode, t: u64) {
+        self.logo.paint(c, m, t, self.s.bytes());
+        let k = (a.2 as f32 / self.s.w as f32).min(a.3 as f32 / self.s.h as f32);
+        let w = b.px((self.s.w as f32 * k) as i32);
+        let h = b.px((self.s.h as f32 * k) as i32);
+        GdiAlphaBlend(
+            b.buf.dc,
+            b.px(a.0 + a.2 / 2) - w / 2,
+            b.px(a.1 + a.3 / 2) - h / 2,
+            w,
+            h,
+            self.s.dc,
+            0,
+            0,
+            self.s.w,
+            self.s.h,
+            blend(),
+        );
+    }
 }
 pub struct Panel {
+    pub restart: bool,
+    pub h: HWND,
     pub page: usize,
-    pub action: u8,
-    pub info: Vec<String>,
-    pub bound: bool,
-    preview_at: u64,
-    zoom: i32,
-    view: Surface,
-    scroll: i32,
-    resizing: bool,
     pub diagnostics: Vec<String>,
+    pub info: Vec<String>,
+    pub action: u8,
     pub simulate: Option<String>,
     pub test: bool,
-    events: Vec<String>,
-    pub h: HWND,
+    pub bound: bool,
+    pub serial: u64,
+    pub history: Vec<String>,
+    pub speech: Vec<String>,
+    b: Canvas,
     x: i32,
     y: i32,
-    base: Surface,
-    frame: Surface,
-    logo: Emblem,
-    sprite: Surface,
     drag: Option<(i32, i32)>,
-    slider: Option<i32>,
-    failed: bool,
+    resize: bool,
+    scroll: i32,
+    max: i32,
+    skins: Vec<skin::Skin>,
+    thumbs: HashMap<String, Art>,
+    live: Option<Art>,
+    next: u64,
+    note: String,
+    events: Vec<String>,
+    hover: String,
+}
+fn yes(v: bool) -> &'static str {
+    if v {
+        "On"
+    } else {
+        "Off"
+    }
+}
+fn state(m: Mode) -> &'static str {
+    if m.hidden {
+        "Hidden"
+    } else if m.full {
+        "Fullscreen"
+    } else if m.high {
+        "Memory saver"
+    } else if m.interval == 0 {
+        "Static"
+    } else {
+        "Desktop"
+    }
 }
 impl Panel {
-    pub unsafe fn open() -> Self {
-        let mut pt = zeroed();
+    pub unsafe fn open(c: &Config) -> Self {
+        let h = window("Sentinel settings");
+        let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
+        if let Some([x, y, _, _]) = c.panel {
+            pt = POINT { x, y }
+        }
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of_val(&mi) as _;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
         let a = mi.rcWork;
-        let logo = Emblem::new(154);
-        let h = window("Sentinel settings");
-        SetWindowPos(
-            h,
-            HWND_TOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
-        );
-        let zoom = (GetDpiForWindow(h) as i32 * 110 / 96)
-            .min((a.right - a.left) * 100 / W)
-            .max(85);
-        let vw = W * zoom / 100;
-        let vh = (H * zoom / 100).min(a.bottom - a.top);
+        SetWindowPos(h, HWND_TOPMOST, a.left, a.top, 1, 1, SWP_NOACTIVATE);
+        let d = GetDpiForWindow(h).clamp(96, 384) as i32;
+        let [x, y, w, hg] = c.panel.unwrap_or([
+            a.left + (a.right - a.left - 960 * d / 96) / 2,
+            a.top + (a.bottom - a.top - 640 * d / 96) / 2,
+            960,
+            640,
+        ]);
+        let w = (w.clamp(660, 2560) * d / 96).min(a.right - a.left);
+        let hg = (hg.clamp(500, 1600) * d / 96).min(a.bottom - a.top);
+        let x = x.clamp(a.left, a.right - w);
+        let y = y.clamp(a.top, a.bottom - hg);
+        SetWindowPos(h, HWND_TOPMOST, x, y, w, hg, SWP_NOACTIVATE);
+        let _ = fs::create_dir_all(skin::root().with_file_name("Import"));
         Self {
-            preview_at: 0,
-            zoom,
-            view: Surface::new(vw, vh),
-            scroll: 0,
-            resizing: false,
-            bound: true,
-            info: vec![],
-            action: 0,
+            restart: false,
+            h,
             page: 0,
+            x,
+            y,
+            b: Canvas {
+                buf: Surface::new(w, hg),
+                d,
+                fonts: HashMap::new(),
+                hits: vec![],
+                mouse: (-1, -1),
+                fade: 0,
+            },
+            serial: 0,
+            history: vec![],
+            speech: vec![],
+            info: vec![],
             diagnostics: vec![],
+            action: 0,
             simulate: None,
             test: false,
-            events: lines().into_keys().collect(),
-            h,
-            x: (a.left + a.right - vw) / 2,
-            y: (a.top + a.bottom - vh) / 2,
-            base: Surface::new(W, H),
-            frame: Surface::new(W, H),
-            sprite: Surface::new(logo.w, logo.h),
-            logo,
-            slider: None,
+            bound: true,
+            scroll: 0,
+            max: 0,
             drag: None,
-            failed: false,
-        }
-    }
-    unsafe fn layout(&mut self, c: &Config, mode: Mode, mon: &monitor::Monitor) {
-        let d = self.base.dc;
-        block(d, 0, 0, W, H, 0x191718, 26);
-        block(d, 12, 12, 252, H - 24, 0x100e10, 20);
-        block(d, 32, 37, 6, 22, RED, 3);
-        label(d, "SENTINEL", 49, 34, 165, 21, TEXT, 0);
-        label(d, "EMBLEM    /    01", 33, 67, 200, 12, MUTED, 0);
-        block(d, 30, 101, 217, 120, 0x161316, 14);
-        for (i, name) in [
-            "Overlay",
-            "System Awareness",
-            "Dialogue",
-            "Performance",
-            "Diagnostics",
-            "Updates",
-            "About",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = 232 + 30 * i as i32;
-            let active = self.page == NAV[i] || matches!(self.page, 3 | 4) && i == 1;
-            if active {
-                block(d, 30, y, 217, 29, 0x292028, 9);
-                block(d, 31, y + 5, 4, 18, RED, 4);
-            }
-            label(
-                d,
-                name,
-                46,
-                y,
-                197,
-                14,
-                if active { TEXT } else { MUTED },
-                0,
-            );
-        }
-        block(d, 31, 446, 214, 42, 0x211f22, 12);
-        block(d, 47, 463, 9, 9, RED, 10);
-        label(
-            d,
-            if mode.hidden {
-                "Hidden"
-            } else if mode.full {
-                "Fullscreen"
-            } else if mode.high {
-                "Memory saver"
-            } else if !c.animate {
-                "Static"
-            } else {
-                "Desktop"
-            },
-            68,
-            452,
-            149,
-            14,
-            TEXT,
-            0,
-        );
-        label(
-            d,
-            [
-                "Overlay settings",
-                "System Awareness",
-                "Dialogue",
-                "Event switches",
-                "Sensor status",
-                "Diagnostics",
-                "Simulate event",
-                "Performance",
-                "Updates",
-                "About",
-            ][self.page],
-            292,
-            28,
-            320,
-            24,
-            TEXT,
-            0,
-        );
-        label(d, "×", 639, 20, 42, 23, MUTED, DT_CENTER);
-        if self.page != 0 {
-            self.extra(c, mon)
-        } else {
-            for (i, (name, v, min, max, unit)) in [
-                ("Logo width", c.width, 50, 300, " px"),
-                ("Brightness", c.brightness, 10, 100, "%"),
-                ("Glow intensity", c.glow, 0, 100, "%"),
-                ("Animation speed", c.speed, 25, 200, "%"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let y = 83 + 42 * i as i32;
-                label(d, name, 293, y, 141, 15, TEXT, 0);
-                let n = 158 * (v - min) / (max - min);
-                block(d, 438, y + 12, 159, 5, 0x494446, 6);
-                block(d, 438, y + 12, n + 1, 5, RED, 6);
-                block(d, 431 + n, y + 7, 15, 15, TEXT, 15);
-                label(d, &format!("{v}{unit}"), 603, y, 64, 14, MUTED, DT_RIGHT);
-            }
-            block(d, 293, 254, 374, 2, 0x383334, 0);
-            for (i, (name, on)) in [
-                ("Animation", c.animate),
-                ("Always on top", c.top),
-                ("Click-through", c.pass),
-                ("Launch with Windows", c.startup),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let y = 265 + i as i32 * 32;
-                label(d, name, 293, y, 255, 15, TEXT, 0);
-                block(d, 628, y + 4, 40, 21, if on { RED } else { 0x484345 }, 22);
-                block(d, if on { 649 } else { 631 }, y + 7, 15, 15, TEXT, 16);
-            }
-            label(d, "Fullscreen", 293, 400, 110, 15, TEXT, 0);
-            for (i, name) in ["Animated", "Static", "Hidden"].iter().enumerate() {
-                let x = 414 + i as i32 * 85;
-                let active = i == c.fullscreen as usize;
-                block(
-                    d,
-                    x,
-                    398,
-                    83,
-                    33,
-                    if active { 0x382136 } else { 0x252325 },
-                    10,
-                );
-                label(
-                    d,
-                    name,
-                    x,
-                    400,
-                    83,
-                    14,
-                    if active { 0x8170ff } else { MUTED },
-                    DT_CENTER,
-                );
-            }
-            label(
-                d,
-                if self.failed {
-                    "Startup change failed"
-                } else {
-                    "Reset settings"
-                },
-                293,
-                438,
-                256,
-                13,
-                if self.failed { RED } else { MUTED },
-                0,
-            );
-        }
-        block(d, 31, 493, 214, 36, 0x38202a, 9);
-        label(
-            d,
-            &format!("{}    ›", PROFILES[c.profile as usize]),
-            31,
-            497,
-            214,
-            15,
-            TEXT,
-            DT_CENTER,
-        );
-        label(
-            d,
-            "Drag corner to resize     •     Wheel to scroll",
-            292,
-            503,
-            366,
-            13,
-            MUTED,
-            0,
-        );
-        GdiFlush();
-        for px in self.base.bytes().chunks_exact_mut(4) {
-            if px[..3] != [0, 0, 0] {
-                px[3] = 255
-            }
+            resize: false,
+            skins: skin::catalog(),
+            thumbs: HashMap::new(),
+            live: None,
+            next: 0,
+            note: String::new(),
+            events: lines().into_keys().collect(),
+            hover: String::new(),
         }
     }
     pub unsafe fn draw(
         &mut self,
         c: &Config,
-        mode: Mode,
+        m: Mode,
         clock: u64,
         dirty: bool,
         mon: &monitor::Monitor,
     ) {
-        if dirty {
-            self.layout(c, mode, mon)
-        }
-        if !dirty && (mode.hidden || clock < self.preview_at) {
+        let preview = matches!(self.page, 0 | 1) && self.scroll < 170;
+        if !dirty && (self.scroll > 0 || !preview || m.interval == 0 || clock < self.next) {
             return;
         }
-        let changed = self.logo.paint(c, mode, clock, self.sprite.bytes());
-        if !dirty && !changed {
-            return;
-        }
-        self.preview_at = clock + 120;
-        let d = self.frame.dc;
+        self.next = clock + 160;
+        let b = &mut self.b;
+        let (w, h) = (b.width(), b.height());
+        let side = if w < 800 { 176 } else { 208 };
+        let x = side + 28;
+        let width = w - x - 28;
+        let mut y = 92 - self.scroll;
+        let o = &c.awareness;
+        let page = self.page;
+        let reading = |i: usize| {
+            mon.readings[i]
+                .map(|v| format!("{v}{}", if i == 3 || i == 4 { " °C" } else { "%" }))
+                .unwrap_or_else(|| "Unavailable".into())
+        };
+        let current = self
+            .skins
+            .iter()
+            .find(|s| s.id == c.emblem)
+            .unwrap_or(&self.skins[0]);
+        let style = self
+            .skins
+            .iter()
+            .find(|s| s.id == c.dialogue_skin)
+            .unwrap_or(&self.skins[4]);
+        let hero = |b: &mut Canvas| {
+            b.rect(x, y, width, 146, 14, EDGE);
+            b.rect(x + 1, y + 1, width - 2, 144, 13, 0x1b1b21);
+            let a = width * 43 / 100;
+            for i in 0..18 {
+                b.rect(x + 9 + i * 8, y + 14, 1, 118, 0, 0x222127);
+            }
+            b.text(
+                &current.name,
+                x + a,
+                y + 23,
+                width - a - 12,
+                24,
+                WHITE,
+                true,
+                0,
+            );
+            b.text(
+                &format!("{}   /   {} px", state(m), c.width),
+                x + a,
+                y + 61,
+                width - a - 10,
+                14,
+                DIM,
+                false,
+                0,
+            );
+            b.rect(
+                x + a,
+                y + 102,
+                8,
+                8,
+                4,
+                if c.visible { 0x63d6a2 } else { DIM },
+            );
+            b.text(
+                if c.visible {
+                    "Emblem enabled"
+                } else {
+                    "Emblem hidden"
+                },
+                x + a + 16,
+                y + 95,
+                width - a - 20,
+                13,
+                WHITE,
+                false,
+                0,
+            );
+        };
         if dirty {
-            BitBlt(d, 0, 0, W, H, self.base.dc, 0, 0, SRCCOPY);
-        } else {
-            BitBlt(d, 28, 100, 220, 122, self.base.dc, 28, 100, SRCCOPY);
-        }
-        let width = (c.width * 591 / 382).min(216);
-        if !mode.hidden {
-            GdiAlphaBlend(
-                d,
-                138 - width / 2,
-                161 - width / 4,
-                width,
-                width / 2,
-                self.sprite.dc,
-                0,
-                0,
-                self.sprite.w,
-                self.sprite.h,
-                blend(),
-            );
-        }
-        GdiFlush();
-        if !dirty {
-            let z = self.zoom;
-            StretchBlt(
-                self.view.dc,
-                28 * z / 100,
-                100 * z / 100 - self.scroll,
-                220 * z / 100,
-                122 * z / 100,
-                self.frame.dc,
-                28,
-                100,
-                220,
-                122,
-                SRCCOPY,
-            );
-        } else {
-            StretchBlt(
-                self.view.dc,
-                0,
-                -self.scroll,
-                self.view.w,
-                H * self.zoom / 100,
-                self.frame.dc,
-                0,
-                0,
-                W,
-                H,
-                SRCCOPY,
-            );
-            GdiFlush();
-            for i in [7, 12, 17] {
-                for j in 3..i {
-                    let x = self.view.w - j;
-                    let y = self.view.h - i + j - 2;
-                    let a = ((y * self.view.w + x) * 4) as usize;
-                    self.view.bytes()[a..a + 4].copy_from_slice(&[95, 92, 155, 255])
-                }
+            b.hits.clear();
+            b.rect(0, 0, w + 2, h + 2, 0, BG);
+            if page == 0 || page == 1 {
+                hero(b);
             }
         }
-        self.view.present(self.h, self.x, self.y);
+        if preview {
+            if self
+                .live
+                .as_ref()
+                .is_none_or(|a| a.logo.skin.id != current.id)
+            {
+                self.live = Some(Art::new(current.clone(), 200, false))
+            }
+            if !dirty {
+                hero(b)
+            }
+            self.live.as_mut().unwrap().draw(
+                b,
+                (x + 8, y + 8, width * 43 / 100 - 18, 130),
+                c,
+                m,
+                clock,
+            )
+        } else {
+            self.live = None
+        }
+        if page != 1 {
+            self.thumbs.clear()
+        }
+        if dirty {
+            macro_rules! row {
+                ($id:expr,$title:expr,$val:expr) => {
+                    b.row(x, &mut y, width, $id, $title, $val)
+                };
+            }
+            macro_rules! sec {
+                ($title:expr) => {
+                    b.section(x, &mut y, width, $title)
+                };
+            }
+            macro_rules! opt {
+                ($i:expr) => {{
+                    let i = $i;
+                    let (k, _, _, max, _) = ROWS[i];
+                    let n = o.get(k);
+                    let v = match k {
+                        "Personality" => ["Gamer", "Sarcastic", "Professional"][n as usize].into(),
+                        "Position" => ["Above left", "Above right", "Below left", "Below right"]
+                            [n as usize]
+                            .into(),
+                        _ if max == 1 => yes(n != 0).into(),
+                        _ => n.to_string(),
+                    };
+                    row!(&format!("opt{i}"), k, &v);
+                }};
+            }
+            let cols = if width >= 590 { 4 } else { 2 };
+            if page <= 1 {
+                y += 154;
+            }
+            if page == 0 {
+                sec!("Performance profile");
+                let cw = (width + 8) / cols;
+                for (i, n) in PROFILES.iter().enumerate() {
+                    b.button(
+                        (
+                            x + i as i32 % cols * cw,
+                            y + i as i32 / cols * 46,
+                            cw - 8,
+                            40,
+                        ),
+                        &format!("p{i}"),
+                        n,
+                        c.profile as usize == i,
+                    )
+                }
+                y += 46 * 4 / cols;
+                sec!("System readings");
+                for (i, n) in ["CPU load", "Memory", "GPU engine", "Battery"]
+                    .iter()
+                    .enumerate()
+                {
+                    let u = x + i as i32 % cols * cw;
+                    let v = y + i as i32 / cols * 94;
+                    b.rect(u, v, cw - 8, 86, 10, CARD);
+                    b.text(n, u + 14, v + 10, cw - 26, 13, DIM, false, 0);
+                    let r = reading([0, 1, 2, 5][i]);
+                    b.text(
+                        &r,
+                        u + 14,
+                        v + 36,
+                        cw - 25,
+                        if r == "Unavailable" { 15 } else { 23 },
+                        WHITE,
+                        true,
+                        0,
+                    );
+                }
+                y += 94 * 4 / cols;
+                sec!("Recent activity");
+                for t in [
+                    self.history
+                        .first()
+                        .map_or("No events this session", String::as_str),
+                    self.speech
+                        .first()
+                        .map_or("No recent dialogue", String::as_str),
+                ] {
+                    b.text(t, x, y, width, 14, DIM, false, 0);
+                    y += 24
+                }
+                b.text(
+                    &format!(
+                        "Version 0.3.0    /    {}",
+                        self.info
+                            .get(1)
+                            .filter(|s| !s.is_empty())
+                            .map_or("No update data", String::as_str)
+                    ),
+                    x,
+                    y,
+                    width,
+                    13,
+                    DIM,
+                    false,
+                    0,
+                );
+                y += 23;
+            }
+            if page == 1 || page == 3 {
+                let emblem = page == 1;
+                if !emblem {
+                    let s = style;
+                    b.rect(x, y, width, 110, 14, CARD);
+                    let bx = x + 18;
+                    let bw = width - 36;
+                    let t = s.thickness;
+                    if t > 0 {
+                        b.rect(bx, y + 16, bw, 76, s.radius, s.border);
+                    }
+                    b.rect(
+                        bx + t,
+                        y + 16 + t,
+                        bw - 2 * t,
+                        76 - 2 * t,
+                        s.radius,
+                        mix(
+                            CARD,
+                            s.background,
+                            (s.opacity * o.get("Opacity %") / 100) as u32,
+                        ),
+                    );
+                    b.rect(bx + 12, y + 30, 3, 46, 1, s.accent);
+                    if s.heading {
+                        b.text("SENTINEL", bx + 24, y + 21, bw - 40, 11, s.accent, true, 0)
+                    }
+                    b.face(
+                        [
+                            "Ready up. All systems in position!",
+                            "Yes, the bubble works. Impressive.",
+                            "Dialogue test successful.",
+                        ][o.get("Personality") as usize],
+                        bx + 24,
+                        y + if s.heading { 44 } else { 38 },
+                        bw - 36,
+                        (o.get("Font size") + s.size - 16).clamp(10, 24),
+                        s.text,
+                        false,
+                        0,
+                        &s.font,
+                    );
+                    y += 120;
+                    opt!(18);
+                    b.button((x, y, width, 38), "test", "Preview dialogue", false);
+                    y += 49;
+                }
+                sec!(if emblem {
+                    "Emblem skins"
+                } else {
+                    "Dialogue skins"
+                });
+                let cw = (width + 8) / cols;
+                let mut n = 0;
+                for (i, s) in self
+                    .skins
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.kind == if emblem { "emblem" } else { "dialogue" })
+                {
+                    let u = x + n % cols * cw;
+                    let v = y + n / cols * 128;
+                    n += 1;
+                    if v > h || v + 121 < 70 {
+                        continue;
+                    }
+                    let sel = s.id == if emblem { &c.emblem } else { &c.dialogue_skin }.as_str();
+                    b.tile((u, v, cw - 8, 120), &format!("skin{i}"), sel);
+                    if emblem {
+                        let art = self
+                            .thumbs
+                            .entry(s.id.clone())
+                            .or_insert_with(|| Art::new(s.clone(), 110, true));
+                        art.draw(
+                            b,
+                            (u + 10, v + 5, cw - 28, 60),
+                            &Config::default(),
+                            Mode::default(),
+                            0,
+                        )
+                    } else {
+                        b.rect(u + 17, v + 15, cw - 42, 41, s.radius.min(16), s.border);
+                        b.rect(u + 18, v + 16, cw - 44, 39, s.radius.min(16), s.background);
+                        b.rect(u + 28, v + 27, 4, 17, 2, s.accent);
+                        b.face("Aa", u + 39, v + 20, cw - 68, 18, s.text, true, 0, &s.font)
+                    }
+                    b.text(&s.name, u + 6, v + 62, cw - 20, 14, WHITE, true, DT_CENTER);
+                    b.text(
+                        if i >= 8 { "CUSTOM" } else { "BUILT-IN" },
+                        u + 6,
+                        v + 86,
+                        cw - 20,
+                        11,
+                        if sel { RED } else { DIM },
+                        true,
+                        DT_CENTER,
+                    );
+                }
+                y += (n + cols - 1) / cols * 128;
+                b.button((x, y, width / 2 - 4, 37), "import", "Import folders", false);
+                let id = if emblem { &c.emblem } else { &c.dialogue_skin };
+                if self.skins.iter().skip(8).any(|s| s.id == *id) {
+                    b.button(
+                        (x + width / 2 + 4, y, width / 2 - 4, 37),
+                        "remove",
+                        "Remove selected",
+                        false,
+                    )
+                }
+                y += 44;
+                b.text(
+                    "Source    %LOCALAPPDATA%\\Sentinel\\Import",
+                    x,
+                    y,
+                    width,
+                    13,
+                    DIM,
+                    false,
+                    0,
+                );
+                y += 30;
+                if emblem {
+                    sec!("Placement and light");
+                    row!("width", "Logo width", &format!("{} px", c.width));
+                    let (l, t) = c.pos.unwrap();
+                    row!("x", "Horizontal position", &l.to_string());
+                    row!("y", "Vertical position", &t.to_string());
+                    for (k, t, v) in [
+                        ("brightness", "Brightness", c.brightness),
+                        ("glow", "Glow", c.glow),
+                        ("speed", "Animation speed", c.speed),
+                        ("intensity", "Breathing intensity", c.intensity),
+                    ] {
+                        row!(k, t, &format!("{v}%"))
+                    }
+                    row!("animate", "Animation", yes(c.animate));
+                    row!("top", "Always on top", yes(c.top));
+                    row!("pass", "Click-through", yes(c.pass));
+                    row!(
+                        "full",
+                        "Fullscreen",
+                        ["Animated", "Static", "Hidden"][c.fullscreen as usize]
+                    );
+                } else {
+                    sec!("Delivery");
+                    for i in (10..=20).filter(|i| *i != 18) {
+                        opt!(i);
+                    }
+                    sec!("Event dialogue");
+                    for k in &self.events {
+                        row!(&format!("event{k}"), &k.replace('_', " "), yes(o.on(k)))
+                    }
+                }
+            }
+            if page == 2 {
+                opt!(0);
+                for (title, group, availability, indices) in [
+                    (
+                        "Network",
+                        "network",
+                        mon.available[0] || mon.available[1],
+                        &[][..],
+                    ),
+                    (
+                        "Power and battery",
+                        "power",
+                        mon.ac_registered || mon.readings[5].is_some(),
+                        &[6][..],
+                    ),
+                    (
+                        "CPU and memory",
+                        "usage",
+                        mon.readings[1].is_some(),
+                        &[1, 2, 4][..],
+                    ),
+                    (
+                        "GPU and temperatures",
+                        "graphics",
+                        mon.readings[2].is_some(),
+                        &[3, 5][..],
+                    ),
+                    ("USB devices", "usb", mon.usb_registered, &[][..]),
+                    ("Media", "media", mon.available[2], &[][..]),
+                    ("User activity", "activity", c.profile < 2, &[7][..]),
+                ] {
+                    let key = format!("monitor-{group}");
+                    row!(
+                        &key,
+                        &format!(
+                            "{title}    ·    {}",
+                            if availability {
+                                "Available"
+                            } else {
+                                "Unavailable"
+                            }
+                        ),
+                        yes(o.on(&key))
+                    );
+                    for &i in indices {
+                        opt!(i)
+                    }
+                }
+                sec!("Sampling");
+                opt!(8);
+                opt!(9);
+            }
+            if page == 4 {
+                for (i, desc) in [
+                    "24 fps   •   All enabled sensors, dialogue and idle chatter",
+                    "12 fps   •   Slower hardware checks, no idle chatter",
+                    "6 fps   •   Network, battery and charger alerts only",
+                    "Static   •   No dialogue, optional sensors or update checks",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let on = c.profile as usize == i;
+                    b.tile((x, y, width, 86), &format!("p{i}"), on);
+                    b.text(
+                        PROFILES[i],
+                        x + 20,
+                        y + 12,
+                        width - 40,
+                        18,
+                        if on { RED } else { WHITE },
+                        true,
+                        0,
+                    );
+                    b.text(desc, x + 20, y + 45, width - 32, 14, DIM, false, 0);
+                    y += 98;
+                }
+                row!("", "Operating mode", state(m));
+                row!(
+                    "",
+                    "High memory protection",
+                    if m.high { "Active" } else { "Standby" }
+                );
+            }
+            if page == 5 {
+                sec!("Runtime");
+                for v in self.diagnostics.iter().take(7) {
+                    b.text(v, x, y, width, 14, DIM, false, 0);
+                    y += 26
+                }
+                sec!("System sensors");
+                for (i, n) in [
+                    "CPU",
+                    "RAM",
+                    "GPU engine",
+                    "CPU temperature",
+                    "GPU temperature",
+                    "Battery",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let v = mon.success[i].map_or_else(
+                        || reading(i),
+                        |(v, t)| {
+                            format!(
+                                "{}{}{}   •   {}s ago",
+                                if mon.readings[i].is_none() {
+                                    "Last "
+                                } else {
+                                    ""
+                                },
+                                v,
+                                if i == 3 || i == 4 { " °C" } else { "%" },
+                                GetTickCount64().saturating_sub(t) / 1000
+                            )
+                        },
+                    );
+                    row!("", n, &v)
+                }
+                sec!("Events and suppression");
+                if self.history.is_empty() {
+                    b.text("Waiting for events", x, y, width, 14, DIM, false, 0);
+                    y += 32
+                }
+                for t in self.history.iter().chain(self.speech.iter()) {
+                    b.text(t, x, y, width, 14, DIM, false, 0);
+                    y += 26
+                }
+                opt!(21);
+                sec!("Simulate an event");
+                for (i, k) in self.events.iter().enumerate() {
+                    b.button(
+                        (
+                            x + i as i32 % 2 * (width / 2),
+                            y + i as i32 / 2 * 46,
+                            width / 2 - 8,
+                            39,
+                        ),
+                        &format!("sim{k}"),
+                        &k.replace('_', " "),
+                        false,
+                    )
+                }
+                y += ((self.events.len() as i32 + 1) / 2) * 46;
+            }
+            if page == 6 {
+                row!("", "Installed version", "0.3.0");
+                row!("", "Channel", "GitHub stable");
+                row!("auto", "Check daily", yes(!c.manual_updates));
+                sec!("Release information");
+                for v in &self.info {
+                    if !v.is_empty() {
+                        b.text(v, x, y, width, 14, DIM, false, 0);
+                        y += 27
+                    }
+                }
+                y += 18;
+                b.button(
+                    (x, y, width / 2 - 5, 44),
+                    "check",
+                    "Check for updates",
+                    true,
+                );
+                b.button(
+                    (x + width / 2 + 5, y, width / 2 - 5, 44),
+                    "install",
+                    "Download and install",
+                    false,
+                );
+                y += 55;
+            }
+            if page == 7 {
+                sec!("Application");
+                row!("visible", "Show emblem", yes(c.visible));
+                row!("startup", "Start with Windows", yes(c.startup));
+                row!(
+                    "key",
+                    "Cycle profiles",
+                    &if !self.bound {
+                        "Unavailable".into()
+                    } else if c.shortcut == 0 {
+                        "Off".into()
+                    } else {
+                        format!("Ctrl + Alt + {}", (64 + c.shortcut) as char)
+                    }
+                );
+                sec!("Configuration");
+                b.text(
+                    "%LOCALAPPDATA%\\Sentinel\\emblem.json",
+                    x,
+                    y,
+                    width,
+                    14,
+                    DIM,
+                    false,
+                    0,
+                );
+                y += 34;
+                b.button(
+                    (x, y, width, 42),
+                    "reset",
+                    "Restore default preferences",
+                    false,
+                );
+                y += 60;
+                sec!("About");
+                row!("", "Sentinel", "0.3.0   /   Windows x64");
+                row!("", "Rendering", "Native GDI");
+                row!("", "Project", "Knoski50 / Sentinel");
+            }
+            self.max = (y + self.scroll - h + 44).max(0);
+            b.rect(0, 0, side, h + 2, 0, 0x17181e);
+            b.rect(side, 0, 1, h, 0, EDGE);
+            b.rect(0, 0, w + 2, 72, 0, 0x17181e);
+            b.rect(0, 71, w, 1, 0, EDGE);
+            for j in 0..3 {
+                for k in 0..18 {
+                    b.rect(22 + 6 * j + (17 - k) / 3, 26 + k, 4, 1, 0, RED)
+                }
+            }
+            b.text("SENTINEL", 54, 20, side - 62, 21, WHITE, true, 0);
+            b.text(PAGES[page], x, 17, width - 38, 25, WHITE, true, 0);
+            b.text("×", w - 53, 14, 38, 26, DIM, false, DT_CENTER);
+            let gap = ((h - 178) / 8).clamp(32, 48);
+            for (i, n) in PAGES.iter().enumerate() {
+                let v = 87 + gap * i as i32;
+                let hot = b.hit((12, v, side - 24, gap - 4), &format!("nav{i}"));
+                let selected = page == i;
+                if selected || hot {
+                    b.rect(
+                        12,
+                        v,
+                        side - 24,
+                        gap - 4,
+                        8,
+                        if selected {
+                            0x372128
+                        } else {
+                            mix(0x17181e, EDGE, b.fade as u32)
+                        },
+                    )
+                }
+                if selected {
+                    b.rect(12, v + 7, 3, gap - 18, 1, RED)
+                }
+                b.icon(i, 28, v + gap / 2 - 11, if selected { RED } else { DIM });
+                b.text(
+                    n,
+                    57,
+                    v + gap / 2 - 14,
+                    side - 71,
+                    15,
+                    if selected { WHITE } else { DIM },
+                    selected,
+                    0,
+                );
+            }
+            b.button(
+                (12, h - 90, side - 24, 41),
+                "cycle",
+                &format!("{}   ›", PROFILES[c.profile as usize]),
+                false,
+            );
+            if self.max > 0 {
+                let len = ((h - 120) * (h - 120) / (h - 120 + self.max)).max(25);
+                b.rect(
+                    w - 10,
+                    80 + self.scroll * (h - 120 - len) / self.max,
+                    4,
+                    len,
+                    2,
+                    0x52535d,
+                )
+            }
+            b.rect(0, h - 36, w + 2, 40, 0, 0x18191f);
+            b.rect(0, h - 36, w, 1, 0, EDGE);
+            b.rect(22, h - 21, 8, 8, 4, 0x66d7a6);
+            b.text(state(m), 38, h - 29, side - 42, 13, DIM, false, 0);
+            b.text(
+                if self.note.is_empty() {
+                    "Sentinel   /   0.3.0"
+                } else {
+                    &self.note
+                },
+                x,
+                h - 29,
+                width - 28,
+                13,
+                DIM,
+                false,
+                0,
+            );
+            for i in 0..3 {
+                b.rect(w - 10 - 5 * i, h - 10, 3, 3, 1, DIM);
+                b.rect(w - 10, h - 10 - 5 * i, 3, 3, 1, DIM)
+            }
+        }
+        GdiFlush();
+        for a in b.buf.bytes().iter_mut().skip(3).step_by(4) {
+            *a = 255
+        }
+        b.buf.present(self.h, self.x, self.y);
         if dirty {
             ShowWindow(self.h, SW_SHOWNOACTIVATE);
         }
     }
     pub unsafe fn handle(&mut self, m: &MSG, c: &mut Config) -> bool {
         let (px, py) = (m.pt.x - self.x, m.pt.y - self.y);
-        let (x, y) = (px * 100 / self.zoom, (py + self.scroll) * 100 / self.zoom);
-        if m.message == WM_MOUSEWHEEL {
-            self.scroll = (self.scroll - ((m.wParam >> 16) as i16 as i32) / 2)
-                .clamp(0, (H * self.zoom / 100 - self.view.h).max(0));
-            return false;
-        }
-        if m.message == WM_LBUTTONDOWN && px >= self.view.w - 24 && py >= self.view.h - 24 {
-            SetCapture(self.h);
-            self.resizing = true;
-            return false;
-        }
-        if m.message == WM_LBUTTONUP {
-            self.resizing = false;
-        }
-        if self.resizing && m.message == WM_MOUSEMOVE {
-            self.zoom = (px * 100 / W).clamp(85, 250);
-            self.view = Surface::new(W * self.zoom / 100, py.clamp(350, H * self.zoom / 100));
-            self.scroll = 0;
-            return false;
-        }
+        let b = &mut self.b;
+        let (x, y) = (px * 96 / b.d, py * 96 / b.d);
+        let (w, h) = (b.width(), b.height());
+        let id = b
+            .hits
+            .iter()
+            .rev()
+            .find(|a| inside(a.0, x, y))
+            .map(|v| v.1.clone())
+            .unwrap_or_default();
         match m.message {
             WM_CLOSE => return true,
-            id if id == WM_APP + 1 => return m.wParam == WM_CLOSE as usize,
+            z if z == WM_APP + 1 => return m.wParam == WM_CLOSE as usize,
+            z if z == WM_APP + 8 || z == WM_APP + 9 => {
+                let mut r: RECT = zeroed();
+                GetWindowRect(self.h, &mut r);
+                let (a, d) = (r.right - r.left, r.bottom - r.top);
+                if a >= 320 && d >= 240 && a <= 6000 && d <= 4000 {
+                    self.x = r.left;
+                    self.y = r.top;
+                    b.d = GetDpiForWindow(self.h).clamp(96, 384) as i32;
+                    if a != b.buf.w || d != b.buf.h {
+                        b.buf = Surface::new(a, d);
+                        self.scroll = 0;
+                    }
+                }
+            }
+            WM_MOUSEWHEEL => {
+                self.scroll =
+                    (self.scroll - (m.wParam >> 16) as i16 as i32 * 3 / 4).clamp(0, self.max)
+            }
             WM_LBUTTONDOWN => {
-                self.failed = false;
-                if y < 65 {
-                    if x > 630 {
+                self.note.clear();
+                if y < 72 {
+                    if x > w - 55 {
                         return true;
                     }
                     self.drag = Some((px, py));
                     SetCapture(self.h);
-                } else if (30..247).contains(&x) && (232..442).contains(&y) {
-                    self.page = NAV[((y - 232) / 30) as usize];
-                } else if (31..245).contains(&x) && (493..529).contains(&y) {
-                    c.profile = (c.profile + 1) % 4;
-                } else if self.page != 0 {
-                    self.change(x, y, c);
-                } else if (78..246).contains(&y) && x >= 424 {
-                    self.slider = Some((y - 78) / 42);
+                } else if x > w - 26 && y > h - 26 {
+                    self.resize = true;
                     SetCapture(self.h);
-                } else if x >= 288 && (263..391).contains(&y) {
-                    match (y - 263) / 32 {
-                        0 => c.animate = !c.animate,
-                        1 => c.top = !c.top,
-                        2 => c.pass = !c.pass,
-                        _ => {
+                } else if y < h - 36 {
+                    let delta = if id.starts_with('-') { -1 } else { 1 };
+                    let key = id.trim_start_matches('-');
+                    let num = |at: usize| key[at..].parse::<usize>().unwrap_or_default();
+                    match key {
+                        "visible" => c.visible = !c.visible,
+                        "animate" => c.animate = !c.animate,
+                        "pass" => c.pass = !c.pass,
+                        "top" => c.top = !c.top,
+                        "auto" => c.manual_updates = !c.manual_updates,
+                        "cycle" => c.profile = (c.profile + 1) % 4,
+                        "test" => self.test = true,
+                        "check" => self.action = 1,
+                        "install" => self.action = 2,
+                        "startup" => {
                             if startup(!c.startup) {
                                 c.startup = !c.startup
                             } else {
-                                self.failed = true
+                                self.note = "Startup change failed".into()
                             }
                         }
+                        "key" => c.shortcut = (c.shortcut as i32 + delta).rem_euclid(27) as u8,
+                        "full" => c.fullscreen = (c.fullscreen as i32 + delta).rem_euclid(3) as u8,
+                        "width" => c.width += delta * 5,
+                        "brightness" => c.brightness += delta * 5,
+                        "glow" => c.glow += delta * 5,
+                        "speed" => c.speed += delta * 5,
+                        "intensity" => c.intensity += delta * 5,
+                        "x" | "y" => {
+                            let p = c.pos.as_mut().unwrap();
+                            if key == "x" {
+                                p.0 = (p.0 + delta * 5).clamp(-999999, 999999)
+                            } else {
+                                p.1 = (p.1 + delta * 5).clamp(-999999, 999999)
+                            }
+                        }
+                        "reset" => {
+                            if MessageBoxW(
+                                self.h,
+                                w!("Reset preferences and keep installed skins?"),
+                                w!("Sentinel"),
+                                MB_YESNO | MB_DEFBUTTON2,
+                            ) == IDYES
+                            {
+                                *c = Config {
+                                    pos: c.pos,
+                                    panel: c.panel,
+                                    startup: c.startup && !startup(false),
+                                    ..Default::default()
+                                };
+                            }
+                        }
+                        "import" => {
+                            let n = skin::import();
+                            self.note =
+                                format!("{n} imported   •   Existing or invalid folders skipped");
+                            self.skins = skin::catalog();
+                            self.scroll = 0;
+                        }
+                        "remove" => {
+                            if MessageBoxW(
+                                self.h,
+                                w!("Remove selected custom skin?"),
+                                w!("Sentinel"),
+                                MB_YESNO | MB_DEFBUTTON2,
+                            ) == IDYES
+                            {
+                                let id = if self.page == 1 {
+                                    &mut c.emblem
+                                } else {
+                                    &mut c.dialogue_skin
+                                };
+                                skin::remove(id);
+                                *id = if self.page == 1 {
+                                    "crimson"
+                                } else {
+                                    "rog-tactical"
+                                }
+                                .into();
+                                self.skins = skin::catalog();
+                                self.thumbs.clear();
+                                self.scroll = 0;
+                            }
+                        }
+                        _ if key.starts_with("nav") => {
+                            self.page = num(3);
+                            self.hover.clear();
+                            self.scroll = 0
+                        }
+                        _ if key.starts_with("skin") => {
+                            let s = &self.skins[num(4)];
+                            if s.kind == "emblem" {
+                                c.emblem = s.id.clone()
+                            } else {
+                                c.dialogue_skin = s.id.clone()
+                            }
+                        }
+                        _ if key.starts_with("sim") => self.simulate = Some(key[3..].into()),
+                        _ if key.starts_with("opt") => c.awareness.adjust(num(3), delta),
+                        _ if key.starts_with("event") || key.starts_with("monitor-") => {
+                            if key.starts_with("monitor-") {
+                                self.restart = true;
+                            }
+                            let k = key.strip_prefix("event").unwrap_or(key);
+                            c.awareness.0.insert(k.into(), 1 - c.awareness.get(k));
+                        }
+                        _ if key.starts_with('p') => c.profile = num(1) as u8,
+                        _ => {}
                     }
-                } else if (398..431).contains(&y) && (414..669).contains(&x) {
-                    c.fullscreen = ((x - 414) / 85) as u8
-                } else if (436..470).contains(&y) && (288..418).contains(&x) {
-                    let pos = c.pos;
-                    let keep = c.startup && !startup(false);
-                    *c = Config::default();
-                    c.pos = pos;
-                    c.startup = keep;
-                    self.failed = keep
+                    c.clamp();
                 }
             }
-            WM_MOUSEMOVE if m.wParam & 1 != 0 => {
-                if let Some((dx, dy)) = self.drag {
+            WM_MOUSEMOVE => {
+                b.mouse = (x, y);
+                if self.hover != id {
+                    self.hover = id;
+                    b.fade = 0;
+                    SetTimer(self.h, 77, 24, None);
+                }
+                if self.resize {
+                    let a = px.clamp(b.px(660), b.px(2000));
+                    let z = py.clamp(b.px(500), b.px(1200));
+                    if a != b.buf.w || z != b.buf.h {
+                        b.buf = Surface::new(a, z);
+                        self.scroll = 0;
+                    }
+                } else if let Some((dx, dy)) = self.drag {
                     self.x = m.pt.x - dx;
                     self.y = m.pt.y - dy;
                     SetWindowPos(
@@ -483,25 +1363,22 @@ impl Panel {
                     );
                 }
             }
+            WM_TIMER => {
+                b.fade = (b.fade + 16).min(48);
+                if b.fade >= 48 {
+                    KillTimer(self.h, 77);
+                }
+            }
             WM_LBUTTONUP => {
-                self.slider = None;
                 self.drag = None;
+                self.resize = false;
                 ReleaseCapture();
-                save(c)
+                c.panel = Some([self.x, self.y, w, h]);
+                save(c);
             }
             _ => {
                 TranslateMessage(m);
                 DispatchMessageW(m);
-                return false;
-            }
-        }
-        if let Some(i) = self.slider {
-            let n = (x - 438).clamp(0, 158);
-            match i {
-                0 => c.width = 50 + n * 250 / 158,
-                1 => c.brightness = 10 + n * 90 / 158,
-                2 => c.glow = n * 100 / 158,
-                _ => c.speed = 25 + n * 175 / 158,
             }
         }
         false
@@ -510,329 +1387,8 @@ impl Panel {
 impl Drop for Panel {
     fn drop(&mut self) {
         unsafe {
+            KillTimer(self.h, 77);
             DestroyWindow(self.h);
-        }
-    }
-}
-impl Panel {
-    unsafe fn extra(&self, c: &Config, mon: &monitor::Monitor) {
-        let d = self.base.dc;
-        let o = &c.awareness;
-        let button = |x, w, title: &str| {
-            block(d, x, 422, w, 35, 0x332329, 10);
-            label(d, title, x, 425, w, 14, 0x9082ff, DT_CENTER);
-        };
-        if self.page == 7 {
-            for (i, n) in PROFILES.iter().enumerate() {
-                let y = 80 + i as i32 * 72;
-                block(
-                    d,
-                    292,
-                    y,
-                    374,
-                    64,
-                    if i == c.profile as usize {
-                        0x38202a
-                    } else {
-                        0x252325
-                    },
-                    10,
-                );
-                label(d, n, 306, y + 4, 345, 16, TEXT, 0);
-                label(
-                    d,
-                    [
-                        "All sensors and full animation",
-                        "Slower sensors and simplified glow",
-                        "Battery, AC and network only",
-                        "Static emblem and no dialogue",
-                    ][i],
-                    306,
-                    y + 30,
-                    345,
-                    14,
-                    MUTED,
-                    0,
-                )
-            }
-            label(
-                d,
-                "Cycle shortcut     Ctrl + Alt     •     Click to change",
-                292,
-                379,
-                374,
-                14,
-                MUTED,
-                0,
-            );
-            button(
-                292,
-                374,
-                &if !self.bound {
-                    "Unavailable • click to change".into()
-                } else if c.shortcut == 0 {
-                    "Off".into()
-                } else {
-                    format!("Ctrl + Alt + {}", (64 + c.shortcut) as char)
-                },
-            );
-            return;
-        }
-        if self.page == 8 {
-            for (i, t) in self.info.iter().take(11).enumerate() {
-                label(d, t, 292, 71 + i as i32 * 27, 374, 14, TEXT, 0)
-            }
-            label(
-                d,
-                if c.manual_updates {
-                    "Daily checks     Off"
-                } else {
-                    "Daily checks     On"
-                },
-                292,
-                379,
-                374,
-                15,
-                TEXT,
-                0,
-            );
-            button(292, 180, "Check for updates");
-            button(484, 182, "Download & install");
-            return;
-        }
-        if self.page == 9 {
-            label(
-                d,
-                "Sentinel    /    0.2.2    •    Windows x64",
-                292,
-                90,
-                375,
-                18,
-                TEXT,
-                0,
-            );
-            label(
-                d,
-                "Knoski50 / sentinel-desktop-companion",
-                292,
-                136,
-                375,
-                15,
-                MUTED,
-                0,
-            );
-            return;
-        }
-        if self.page == 5 {
-            for (i, t) in self.diagnostics.iter().enumerate() {
-                label(d, t, 292, 65 + i as i32 * 24, 375, 14, TEXT, 0)
-            }
-            block(d, 292, 382, 374, 30, 0x252325, 8);
-            label(
-                d,
-                if o.on("Logging") {
-                    "Event log   •   On"
-                } else {
-                    "Event log   •   Off"
-                },
-                292,
-                383,
-                374,
-                14,
-                TEXT,
-                DT_CENTER,
-            );
-            button(292, 180, "Sensor status");
-            button(484, 182, "Simulate event");
-            return;
-        }
-        if self.page == 3 || self.page == 6 {
-            for (i, k) in self.events.iter().enumerate() {
-                let x = 291 + (i / 12) as i32 * 191;
-                let y = 70 + (i % 12) as i32 * 28;
-                block(d, x, y, 184, 26, 0x252325, 8);
-                label(d, &k.replace('_', " "), x + 9, y - 1, 132, 14, TEXT, 0);
-                label(
-                    d,
-                    if self.page == 6 {
-                        "Run"
-                    } else if o.on(k) {
-                        "On"
-                    } else {
-                        "Off"
-                    },
-                    x + 140,
-                    y - 1,
-                    40,
-                    13,
-                    if o.on(k) { 0x9185ff } else { MUTED },
-                    DT_CENTER,
-                );
-            }
-            button(
-                292,
-                180,
-                if self.page == 6 {
-                    "Diagnostics"
-                } else {
-                    "Back to awareness"
-                },
-            );
-            return;
-        }
-        if self.page == 4 {
-            for (i, name) in [
-                "CPU",
-                "RAM",
-                "GPU engine",
-                "CPU temperature",
-                "GPU temperature",
-                "Battery",
-                "Wi-Fi profiles",
-                "Internet status",
-                "Media session",
-                "ASUS profile",
-            ]
-            .iter()
-            .enumerate()
-            {
-                let y = 75 + i as i32 * 33;
-                let v = if i < 6 {
-                    mon.success[i].map(|(v, t)| {
-                        format!(
-                            "{}{} {} · {}s ago",
-                            if mon.readings[i].is_none() {
-                                "Last "
-                            } else {
-                                ""
-                            },
-                            v,
-                            if i == 3 || i == 4 { "°C" } else { "%" },
-                            GetTickCount64().saturating_sub(t) / 1000
-                        )
-                    })
-                } else if i < 9 && mon.available[i - 6] {
-                    Some("Available".to_string())
-                } else {
-                    None
-                };
-                label(d, name, 292, y, 210, 15, TEXT, 0);
-                label(
-                    d,
-                    v.as_deref().unwrap_or("Unavailable"),
-                    480,
-                    y,
-                    186,
-                    14,
-                    MUTED,
-                    DT_RIGHT,
-                );
-            }
-            button(292, 180, "Back to awareness");
-            button(484, 182, "Diagnostics");
-            return;
-        }
-        let start = if self.page == 1 { 0 } else { 10 };
-        for (row, &(k, _, _, max, _)) in ROWS
-            .iter()
-            .skip(start)
-            .take(if start == 0 { 10 } else { 11 })
-            .enumerate()
-        {
-            let y = 74 + 31 * row as i32;
-            let v = o.get(k);
-            let text = match k {
-                "Personality" => ["Gamer", "Sarcastic", "Professional"][v as usize].into(),
-                "Position" => {
-                    ["Above left", "Above right", "Below left", "Below right"][v as usize].into()
-                }
-                _ if max == 1 => {
-                    if v == 1 {
-                        "On".into()
-                    } else {
-                        "Off".into()
-                    }
-                }
-                _ => v.to_string(),
-            };
-            label(d, k, 292, y, 202, 15, TEXT, 0);
-            block(d, 500, y, 166, 27, 0x282527, 10);
-            if max > 1 {
-                label(d, "−", 500, y, 30, 17, MUTED, DT_CENTER);
-                label(d, "+", 636, y, 30, 17, MUTED, DT_CENTER);
-            }
-            label(
-                d,
-                &text,
-                530,
-                y,
-                106,
-                14,
-                if max == 1 && v == 0 { MUTED } else { 0x9891ff },
-                DT_CENTER,
-            );
-        }
-        if self.page == 1 {
-            button(292, 180, "Individual events");
-            button(484, 182, "Sensor status")
-        } else {
-            button(292, 374, "Test dialogue")
-        }
-    }
-    fn change(&mut self, x: i32, y: i32, c: &mut Config) {
-        if !(291..667).contains(&x) {
-            return;
-        }
-        if self.page == 7 {
-            if (80..368).contains(&y) {
-                c.profile = ((y - 80) / 72) as u8
-            } else if (422..457).contains(&y) {
-                c.shortcut = (c.shortcut + 1) % 27
-            }
-            return;
-        }
-        if self.page == 8 {
-            if (379..410).contains(&y) {
-                c.manual_updates = !c.manual_updates
-            } else if (422..457).contains(&y) {
-                self.action = if x < 480 { 1 } else { 2 }
-            }
-            return;
-        }
-        if (422..457).contains(&y) {
-            match self.page {
-                1 => self.page = if x < 480 { 3 } else { 4 },
-                2 => self.test = true,
-                4 => self.page = if x < 480 { 1 } else { 5 },
-                5 => self.page = if x < 480 { 4 } else { 6 },
-                6 => self.page = 5,
-                _ => self.page = 1,
-            }
-            return;
-        }
-        let o = &mut c.awareness;
-        if self.page == 5 && (382..412).contains(&y) {
-            o.0.insert("Logging".into(), 1 - o.get("Logging"));
-        }
-        if matches!(self.page, 3 | 6) && (70..406).contains(&y) {
-            let i = ((y - 70) / 28 + 12 * ((x - 291) / 191)) as usize;
-            if let Some(k) = self.events.get(i) {
-                if self.page == 6 {
-                    self.simulate = Some(k.clone());
-                } else {
-                    o.0.insert(k.clone(), 1 - o.get(k));
-                }
-            }
-        }
-        if self.page <= 2 && (74..415).contains(&y) {
-            let row = ((y - 74) / 31) as usize;
-            if self.page == 1 && row >= 10 {
-                return;
-            }
-            let i = row + if self.page == 2 { 10 } else { 0 };
-            if x >= 500 || ROWS[i].3 == 1 {
-                o.adjust(i, if x < 583 { -1 } else { 1 })
-            }
         }
     }
 }

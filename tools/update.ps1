@@ -9,10 +9,10 @@ $installed = $exe -eq "$env:LOCALAPPDATA\Programs\Sentinel\Sentinel.exe"
 $name = if ($installed) {'Sentinel-Setup-x64.exe'} else {'Sentinel-Portable-x64.zip'}
 function Fetch($uri,$limit,$progress) {
     $req = [Net.HttpWebRequest]::Create($uri)
-    $req.UserAgent = 'Sentinel/0.2.2'
+    $req.UserAgent = 'Sentinel/0.3.0'
     $req.Timeout = 20000
     $req.ReadWriteTimeout = 20000
-    $req.Headers['Authorization'] = $auth
+    if ($auth.Length -gt 7) { $req.Headers['Authorization'] = $auth }
     $req.Accept = if ($uri -eq "$api/latest") {'application/vnd.github+json'} else {'application/octet-stream'}
     $r = $req.GetResponse()
     try {

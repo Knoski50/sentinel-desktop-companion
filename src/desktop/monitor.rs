@@ -14,20 +14,24 @@ struct Worker {
     rx: Receiver<(u64, Status)>,
 }
 impl Worker {
-    fn new(h: usize, eco: bool) -> Self {
+    fn new(h: usize, eco: bool, net: bool) -> Self {
         let (tx, rx) = sync_channel(1);
         let (send, recv) = channel();
         std::thread::spawn(move || unsafe {
             if RoInitialize(RO_INIT_MULTITHREADED).is_err() {
                 return;
             }
-            let token = NetworkInformation::NetworkStatusChanged(
-                &NetworkStatusChangedEventHandler::new(move |_| {
-                    PostMessageW(h as HWND, WM_APP + 4, 0, 0);
-                    Ok(())
-                }),
-            )
-            .ok();
+            let token = if net {
+                NetworkInformation::NetworkStatusChanged(&NetworkStatusChangedEventHandler::new(
+                    move |_| {
+                        PostMessageW(h as HWND, WM_APP + 4, 0, 0);
+                        Ok(())
+                    },
+                ))
+                .ok()
+            } else {
+                None
+            };
             let manager = if eco {
                 None
             } else {
@@ -37,18 +41,20 @@ impl Worker {
             };
             while let Ok(epoch) = rx.recv() {
                 let mut s = Status::default();
-                if let Ok(profiles) = NetworkInformation::GetConnectionProfiles() {
-                    s.wifi = Some(String::new());
-                    s.net = Some(false);
-                    for p in profiles {
-                        if let Ok(level) = p.GetNetworkConnectivityLevel() {
-                            if level == NetworkConnectivityLevel::InternetAccess {
-                                s.net = Some(true)
-                            }
-                            if level != NetworkConnectivityLevel::None
-                                && p.IsWlanConnectionProfile().unwrap_or(false)
-                            {
-                                s.wifi = p.ProfileName().ok().map(|n| n.to_string())
+                if net {
+                    if let Ok(profiles) = NetworkInformation::GetConnectionProfiles() {
+                        s.wifi = Some(String::new());
+                        s.net = Some(false);
+                        for p in profiles {
+                            if let Ok(level) = p.GetNetworkConnectivityLevel() {
+                                if level == NetworkConnectivityLevel::InternetAccess {
+                                    s.net = Some(true)
+                                }
+                                if level != NetworkConnectivityLevel::None
+                                    && p.IsWlanConnectionProfile().unwrap_or(false)
+                                {
+                                    s.wifi = p.ProfileName().ok().map(|n| n.to_string())
+                                }
                             }
                         }
                     }
@@ -381,10 +387,14 @@ impl Monitor {
         } else {
             o.get("Sample seconds") as u64 * 1000
         };
-        if !limited {
-            let worker = self
-                .worker
-                .get_or_insert_with(|| Worker::new(h as usize, m.profile == 2));
+        if !limited && (o.on("monitor-network") || m.profile != 2 && o.on("monitor-media")) {
+            let worker = self.worker.get_or_insert_with(|| {
+                Worker::new(
+                    h as usize,
+                    m.profile == 2 || !o.on("monitor-media"),
+                    o.on("monitor-network"),
+                )
+            });
             if now >= self.network {
                 let _ = worker.tx.try_send(self.epoch);
                 self.network = now + interval;
@@ -410,7 +420,7 @@ impl Monitor {
             self.readings[0] = None;
             self.readings[2] = None;
         }
-        if now >= self.power_due {
+        if now >= self.power_due && o.on("monitor-power") {
             self.readings[5] = power(e, o, now, !limited && m.profile != 2);
             self.power_due = now + interval.min(5000);
             if let Some(v) = self.readings[5] {
@@ -424,14 +434,14 @@ impl Monitor {
         if now >= self.next {
             self.next = now + interval;
             self.changed = true;
-            self.readings[1] = Some(ram as i32);
-            if limited {
+            self.readings[1] = o.on("monitor-usage").then_some(ram as i32);
+            if limited && o.on("monitor-usage") {
                 self.success[1] = Some((ram as i32, now));
                 e.warning("ram", self.readings[1], o.get("RAM %"), "%");
-            } else {
+            } else if !limited {
                 self.readings[0] = None;
                 let mut t: [FILETIME; 3] = zeroed();
-                if GetSystemTimes(&mut t[0], &mut t[1], &mut t[2]) != 0 {
+                if o.on("monitor-usage") && GetSystemTimes(&mut t[0], &mut t[1], &mut t[2]) != 0 {
                     let [idle, k, u] =
                         t.map(|t| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64);
                     if let Some((i, n)) = self.prev.replace((idle, k + u)) {
@@ -445,45 +455,51 @@ impl Monitor {
                     }
                 }
 
-                self.readings[2] = self.gpu.sample();
+                self.readings[2] = if o.on("monitor-graphics") {
+                    self.gpu.sample()
+                } else {
+                    None
+                };
                 for (i, k) in ["cpu", "ram", "gpu"].into_iter().enumerate() {
                     if let Some(v) = self.readings[i] {
                         self.success[i] = Some((v, now))
                     }
                     e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
                 }
-                let mut li = LASTINPUTINFO {
-                    cbSize: size_of::<LASTINPUTINFO>() as _,
-                    dwTime: 0,
-                };
-                if GetLastInputInfo(&mut li) != 0 {
-                    let elapsed = GetTickCount().wrapping_sub(li.dwTime) as u64;
-                    if elapsed < o.get("Idle minutes") as u64 * 60000 {
-                        self.idle = 0
-                    } else if now >= self.idle {
-                        if self.idle != 0
-                            || elapsed < o.get("Idle minutes") as u64 * 60000 + interval
-                        {
-                            e.events.push(("idle", String::new()))
+                if o.on("monitor-activity") {
+                    let mut li = LASTINPUTINFO {
+                        cbSize: size_of::<LASTINPUTINFO>() as _,
+                        dwTime: 0,
+                    };
+                    if GetLastInputInfo(&mut li) != 0 {
+                        let elapsed = GetTickCount().wrapping_sub(li.dwTime) as u64;
+                        if elapsed < o.get("Idle minutes") as u64 * 60000 {
+                            self.idle = 0
+                        } else if now >= self.idle {
+                            if self.idle != 0
+                                || elapsed < o.get("Idle minutes") as u64 * 60000 + interval
+                            {
+                                e.events.push(("idle", String::new()))
+                            }
+                            self.idle = now + 900000 + now % 300000;
                         }
-                        self.idle = now + 900000 + now % 300000;
                     }
+                    let mut t = zeroed();
+                    GetLocalTime(&mut t);
+                    let hour = t.wHour;
+                    e.edge(
+                        "clock",
+                        hour.to_string(),
+                        match hour {
+                            23 => "night",
+                            7 => "morning",
+                            _ => "",
+                        },
+                    );
                 }
-                let mut t = zeroed();
-                GetLocalTime(&mut t);
-                let hour = t.wHour;
-                e.edge(
-                    "clock",
-                    hour.to_string(),
-                    match hour {
-                        23 => "night",
-                        7 => "morning",
-                        _ => "",
-                    },
-                );
             }
         }
-        if now >= self.sensors {
+        if now >= self.sensors && o.on("monitor-graphics") {
             self.sensors = now
                 + if slow {
                     60000

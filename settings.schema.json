@@ -3,9 +3,22 @@
   "title": "Sentinel emblem preferences",
   "type": "object",
   "properties": {
-    "profile":{"type":"integer","minimum":0,"maximum":3,"default":0},
-    "shortcut":{"type":"integer","minimum":0,"maximum":26,"default":0},
-    "manual_updates":{"type":"boolean","default":false},
+    "profile": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "default": 0
+    },
+    "shortcut": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 26,
+      "default": 0
+    },
+    "manual_updates": {
+      "type": "boolean",
+      "default": false
+    },
     "pos": {
       "type": [
         "array",
@@ -77,7 +90,12 @@
     "awareness": {
       "type": "object",
       "properties": {
-        "Logging": {"type":"integer","minimum":0,"maximum":1,"default":0},
+        "Logging": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "Monitoring": {
           "type": "integer",
           "minimum": 0,
@@ -347,9 +365,78 @@
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "monitor-usage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-activity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-usb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-power": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-graphics": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-media": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "monitor-network": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
         }
       },
       "additionalProperties": false
+    },
+    "emblem": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "default": "crimson"
+    },
+    "dialogue_skin": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "default": "rog-tactical"
+    },
+    "panel": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "intensity": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 100
     }
   }
 }

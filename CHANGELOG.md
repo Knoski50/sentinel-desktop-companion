@@ -1,7 +1,7 @@
-# Sentinel 0.2.2
+# Sentinel 0.3.0
 
-Choose Full Awareness, Balanced, Eco or Silent from the tray or settings. Set an optional Ctrl+Alt shortcut in Performance. Dialogue uses a five-message priority queue with independent directional repeat cooldowns.
+The settings panel now draws at the monitor's native resolution. Eight sidebar pages, a persistent profile control, status bar and saved window geometry replace the stretched settings canvas.
 
-The Windows installer supports per-user upgrades. GitHub updates require a private repository credential and explicit installation approval. See docs/release.md for setup and recovery.
+Choose Crimson, Azure, Phantom or Monochrome independently of ROG Tactical, Frost Glass, Minimal or Cyberpunk. Import validated folders and keep your personality and performance preferences. Monitoring categories, event dialogue switches, sensor readings and simulations are available directly.
 
-This candidate is unsigned. Windows CI passed build and reinstall tests. Physical hardware, live update and performance validation remain pending.
+GitHub release checks now support public access without a token and retain Windows Credential Manager support for private access. No automatic installation. This unsigned build is for review.

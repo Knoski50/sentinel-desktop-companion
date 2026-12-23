@@ -1,9 +1,14 @@
 pub mod dialogue;
+pub mod skin;
 pub const PROFILES: [&str; 4] = ["Full Awareness", "Balanced", "Eco", "Silent"];
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub emblem: String,
+    pub dialogue_skin: String,
+    pub panel: Option<[i32; 4]>,
+    pub intensity: i32,
     pub profile: u8,
     pub shortcut: u8,
     pub manual_updates: bool,
@@ -23,6 +28,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            emblem: "crimson".into(),
+            dialogue_skin: "rog-tactical".into(),
+            panel: None,
+            intensity: 100,
             profile: 0,
             shortcut: 0,
             manual_updates: false,
@@ -51,6 +60,7 @@ impl Config {
                 .entry("Repeat cooldown".into())
                 .or_insert(v);
         }
+        self.intensity = self.intensity.clamp(0, 100);
         self.width = self.width.clamp(50, 300);
         self.brightness = self.brightness.clamp(10, 100);
         self.glow = self.glow.clamp(0, 100);
@@ -79,6 +89,7 @@ impl Mode {
             || self.hidden
             || !c.animate
             || c.glow == 0
+            || c.intensity == 0
             || full && c.fullscreen == 1
         {
             0
@@ -92,6 +103,8 @@ impl Mode {
     }
 }
 pub struct Emblem {
+    pub skin: skin::Skin,
+    pub colors: Vec<[u8; 3]>,
     pub w: i32,
     pub h: i32,
     coverage: Vec<(u32, u16, u8, u8)>,
@@ -100,6 +113,64 @@ pub struct Emblem {
 }
 impl Emblem {
     pub fn new(width: i32) -> Self {
+        Self::styled(width, skin::load("crimson", "emblem"), false)
+    }
+    pub fn styled(width: i32, skin: skin::Skin, thumb: bool) -> Self {
+        let dir = skin::root().join(&skin.id);
+        if !skin::built().iter().any(|s| s.id == skin.id) {
+            if let Some((iw, ih, data)) =
+                skin::image(&dir.join(if thumb { "thumbnail.png" } else { "emblem.png" }))
+            {
+                let w = width as usize;
+                let h = (w * ih / iw).max(1);
+                let mask = if thumb {
+                    None
+                } else {
+                    skin::image(&dir.join("glow.png")).filter(|v| v.0 == iw && v.1 == ih)
+                };
+                let mut colors = Vec::new();
+                let mut coverage = Vec::new();
+                for y in 0..h {
+                    for x in 0..w {
+                        let mut a = [0u64; 5];
+                        let mut n = 0;
+                        for j in y * ih / h..((y + 1) * ih / h).max(y * ih / h + 1) {
+                            for i in x * iw / w..((x + 1) * iw / w).max(x * iw / w + 1) {
+                                let k = 4 * (j * iw + i);
+                                let alpha = data[k + 3] as u64;
+                                for b in 0..3 {
+                                    a[b] += data[k + 2 - b] as u64 * alpha / 255
+                                }
+                                a[3] += alpha;
+                                a[4] += mask
+                                    .as_ref()
+                                    .map_or(alpha * (255 - alpha) / 255, |v| v.2[k + 3] as u64);
+                                n += 1;
+                            }
+                        }
+                        if a[3] + a[4] > 0 {
+                            colors.push([(a[0] / n) as u8, (a[1] / n) as u8, (a[2] / n) as u8]);
+                            coverage.push((
+                                ((y * w + x) * 4) as u32,
+                                (x + y / 3) as u16,
+                                (a[3] / n) as u8,
+                                (a[4] / n) as u8,
+                            ));
+                        }
+                    }
+                }
+                return Self {
+                    skin,
+                    colors,
+                    w: w as i32,
+                    h: h as i32,
+                    coverage,
+                    sweep: vec![0; w + h],
+                    last: None,
+                };
+            }
+            return Self::new(width);
+        }
         let mask = include_bytes!(concat!(env!("OUT_DIR"), "/mask"));
         let w = width * 591 / 382;
         let h = w / 2;
@@ -128,6 +199,8 @@ impl Emblem {
         Self {
             w,
             h,
+            skin,
+            colors: vec![],
             coverage,
             sweep: vec![0; (w + h) as usize],
             last: None,
@@ -138,12 +211,23 @@ impl Emblem {
         let phase = if mode.interval == 0 {
             0.5
         } else {
-            (ms % 7200000) as f64 * c.speed as f64 / 600000.
+            (ms % 7200000) as f64 * c.speed as f64 * self.skin.speed as f64 / 60000000.
         };
         let pulse = (1. - (phase * std::f64::consts::TAU).cos()) * 0.5;
-        let strength = (c.glow as f64 * (0.33 + 0.67 * pulse) * 2.55).round() as u32;
+        let strength = (c.glow as f64 * self.skin.intensity as f64 / 100.
+            * (1.0 - 0.67 * (1. - pulse) * c.intensity as f64 / 100.)
+            * 2.55)
+            .round()
+            .min(255.) as u32;
         let t = phase % 3.;
-        let center = if c.glow > 0 && mode.profile == 0 && !mode.full && !mode.high && t > 2.68 {
+        let center = if self.skin.sweep
+            && mode.interval != 0
+            && c.glow > 0
+            && mode.profile == 0
+            && !mode.full
+            && !mode.high
+            && t > 2.68
+        {
             ((t - 2.68) * 4.2 * self.w as f64) as i32
         } else {
             -1000
@@ -166,7 +250,7 @@ impl Emblem {
             let red = v as u32 * strength * c.brightness as u32 / 25500;
             *pair = [red, red * 6 / 255];
         }
-        for &(at, i, core, halo) in &self.coverage {
+        for (index, &(at, i, core, halo)) in self.coverage.iter().enumerate() {
             if !refresh && halo == 0 {
                 continue;
             }
@@ -180,6 +264,17 @@ impl Emblem {
                 [red, red * (6 + sweep) / 255]
             };
             let a = (white + red).min(255) as u8;
+            if self.skin.id != "crimson" {
+                let base = self.colors.get(index).copied().unwrap_or([core; 3]);
+                for channel in 0..3 {
+                    let component = (self.skin.accent >> (8 * channel)) & 255;
+                    px[channel] = (base[channel] as u32 * c.brightness as u32 / 100
+                        + red * (component + sweep).min(255) / 255)
+                        .min(a as u32) as u8
+                }
+                px[3] = a;
+                continue;
+            }
             px.copy_from_slice(&[(white + tint) as u8, (white + tint / 2) as u8, a, a]);
         }
         true
@@ -255,7 +350,7 @@ fn profiles_and_migration() {
 }
 #[test]
 fn stable_versions() {
-    assert!(newer("v0.2.10"));
+    assert!(newer("v0.3.10"));
     for tag in ["0.3", "v0.2.2", "v0.2.2+build", "v0.3.0-rc.1", "v0.2.1"] {
         assert!(!newer(tag))
     }
