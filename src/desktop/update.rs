@@ -6,7 +6,7 @@ use std::{
     sync::mpsc::*,
     time::*,
 };
-use windows_sys::Win32::Security::Credentials::*;
+use windows_sys::Win32::Networking::WinHttp::*;
 #[derive(Default)]
 pub struct Updates {
     pub action: u8,
@@ -25,24 +25,6 @@ fn stamp() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
-}
-unsafe fn credential() -> Option<String> {
-    let mut p = null_mut();
-    if CredReadW(w!("Sentinel.GitHub"), CRED_TYPE_GENERIC, 0, &mut p) == 0 {
-        return None;
-    }
-    let c = &*p;
-    let token = if c.CredentialBlobSize > 0 && !c.CredentialBlob.is_null() {
-        String::from_utf16(std::slice::from_raw_parts(
-            c.CredentialBlob.cast(),
-            c.CredentialBlobSize as usize / 2,
-        ))
-        .ok()
-    } else {
-        None
-    };
-    CredFree(p.cast());
-    token.filter(|t| !t.is_empty() && t.bytes().all(|v| v.is_ascii_alphanumeric() || v == b'_'))
 }
 impl Updates {
     pub fn info(&self, c: &Config) -> Vec<String> {
@@ -79,7 +61,7 @@ impl Updates {
             self.due = read("attempt").saturating_add(86400)
         }
         if let Some(rx) = &self.rx {
-            if !safe {
+            if !safe || self.action == 3 {
                 if let Some(cancel) = self.cancel.take() {
                     let _ = cancel.send(true);
                 }
@@ -149,6 +131,10 @@ impl Updates {
         if self.action == 0 && (c.manual_updates || !safe || stamp() < self.due) {
             return false;
         }
+        if self.action == 3 {
+            self.action = 0;
+            return false;
+        }
         let install = std::mem::take(&mut self.action) == 2;
         *dirty = true;
         if !safe {
@@ -169,7 +155,7 @@ impl Updates {
         let now = stamp();
         self.due = now + 86400;
         record("attempt", now);
-        let token = unsafe { credential() }.unwrap_or_default();
+
         self.status = if install {
             "Downloading…"
         } else {
@@ -186,7 +172,7 @@ impl Updates {
         let (send, stop) = channel();
         self.cancel = Some(send);
         self.worker = Some(std::thread::spawn(move || {
-            if run(token, tag, &tx, stop).is_err() {
+            if run(tag, &tx, stop).is_err() {
                 let _ = tx.send("Update failed or cancelled • retry later".into());
             }
         }));
@@ -204,8 +190,66 @@ fn record(k: &str, t: u64) {
     let _ = fs::create_dir_all(f.parent().unwrap());
     let _ = fs::write(f, t.to_string());
 }
-fn run(token: String, tag: String, tx: &Sender<String>, stop: Receiver<bool>) -> Result<(), ()> {
+fn run(tag: String, tx: &Sender<String>, stop: Receiver<bool>) -> Result<(), ()> {
     let path = std::env::current_exe().map_err(|_| ())?;
+    let installed = path.to_string_lossy().eq_ignore_ascii_case(
+        &file()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(r"Programs\Sentinel\Sentinel.exe")
+            .to_string_lossy(),
+    );
+    let name = if installed {
+        "Sentinel-Setup-x64.exe"
+    } else {
+        "Sentinel-Portable-x64.zip"
+    };
+    let metadata = fetch(
+        "/repos/Knoski50/sentinel-desktop-companion/releases/latest",
+        2097152,
+        None,
+        &stop,
+    )?;
+    let meta = sentinel::companion::release(&metadata, name).ok_or(())?;
+    if tag.is_empty() {
+        tx.send(format!("META {meta}")).map_err(|_| ())?;
+        return Ok(());
+    }
+    if meta["tag"] != tag || !sentinel::newer(&tag) {
+        return Err(());
+    }
+    let get = |id: &str, limit, show| {
+        fetch(
+            &format!(
+                "/repos/Knoski50/sentinel-desktop-companion/releases/assets/{}",
+                meta[id].as_u64().ok_or(())?
+            ),
+            limit,
+            show,
+            &stop,
+        )
+    };
+    let manifest = get("hashes", 8192, None)?;
+    let size = meta["size"].as_u64().ok_or(())? as usize;
+    let bytes = get("id", size, Some(tx))?;
+    if bytes.len() != size || !sentinel::companion::check(&bytes, &manifest, name) {
+        return Err(());
+    }
+    let stage =
+        path.parent()
+            .ok_or(())?
+            .join(format!("Sentinel-{}-{}", std::process::id(), stamp()));
+    fs::create_dir(&stage).map_err(|_| ())?;
+    struct Stage(PathBuf);
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let guard = Stage(stage.clone());
+    fs::write(stage.join(name), bytes).map_err(|_| ())?;
     let mut child = Command::new(
         PathBuf::from(std::env::var_os("SystemRoot").ok_or(())?)
             .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
@@ -217,7 +261,13 @@ fn run(token: String, tag: String, tx: &Sender<String>, stop: Receiver<bool>) ->
         include_str!("../../tools/update.ps1"),
     ])
     .creation_flags(0x08000000)
-    .env("SENTINEL_TAG", tag)
+    .env("SENTINEL_STAGE", &stage)
+    .env("SENTINEL_SIZE", size.to_string())
+    .env("SENTINEL_NAME", name)
+    .env(
+        "SENTINEL_SUMS",
+        std::str::from_utf8(&manifest).map_err(|_| ())?,
+    )
     .env("SENTINEL_PATH", path)
     .env("SENTINEL_PID", std::process::id().to_string())
     .stdin(Stdio::piped())
@@ -225,8 +275,7 @@ fn run(token: String, tag: String, tx: &Sender<String>, stop: Receiver<bool>) ->
     .spawn()
     .map_err(|_| ())?;
     let mut input = child.stdin.take().unwrap();
-    writeln!(input, "{token}").map_err(|_| ())?;
-    drop(token);
+
     let (out, lines) = channel();
     let stdout = child.stdout.take().unwrap();
     std::thread::spawn(move || {
@@ -250,6 +299,7 @@ fn run(token: String, tag: String, tx: &Sender<String>, stop: Receiver<bool>) ->
                 if ready {
                     if stop.recv_timeout(Duration::from_secs(10)) == Ok(false) {
                         writeln!(input, "GO").map_err(|_| ())?;
+                        std::mem::forget(guard);
                         let _ = tx.send("GO".into());
                         return Ok(());
                     }
@@ -278,5 +328,102 @@ impl Drop for Updates {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+fn fetch(
+    route: &str,
+    limit: usize,
+    progress: Option<&Sender<String>>,
+    stop: &Receiver<bool>,
+) -> Result<Vec<u8>, ()> {
+    use std::ffi::c_void;
+    struct Handle(*mut c_void);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            unsafe {
+                WinHttpCloseHandle(self.0);
+            }
+        }
+    }
+    fn handle(p: *mut c_void) -> Result<Handle, ()> {
+        if p.is_null() {
+            Err(())
+        } else {
+            Ok(Handle(p))
+        }
+    }
+    unsafe {
+        let session = handle(WinHttpOpen(
+            w!("Sentinel/0.3.1"),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            null(),
+            null(),
+            0,
+        ))?;
+        WinHttpSetTimeouts(session.0, 5000, 5000, 5000, 8000);
+        let host = handle(WinHttpConnect(session.0, w!("api.github.com"), 443, 0))?;
+        let req = handle(WinHttpOpenRequest(
+            host.0,
+            w!("GET"),
+            wide(route).as_ptr(),
+            null(),
+            null(),
+            null(),
+            WINHTTP_FLAG_SECURE,
+        ))?;
+        let accept = if route.ends_with("latest") {
+            w!("Accept: application/vnd.github+json")
+        } else {
+            w!("Accept: application/octet-stream")
+        };
+        if WinHttpSendRequest(req.0, accept, u32::MAX, null(), 0, 0, 0) == 0
+            || WinHttpReceiveResponse(req.0, null_mut()) == 0
+        {
+            return Err(());
+        }
+        let mut code = 0u32;
+        let mut size = 4;
+        if WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&mut code as *mut u32).cast(),
+            &mut size,
+            null_mut(),
+        ) == 0
+            || code != 200
+        {
+            return Err(());
+        }
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 32768];
+        let mut last = 0;
+        let start = Instant::now();
+        loop {
+            if !matches!(stop.try_recv(), Err(TryRecvError::Empty))
+                || start.elapsed().as_secs() > 120
+            {
+                return Err(());
+            }
+            let mut got = 0;
+            if WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut got) == 0 {
+                return Err(());
+            }
+            if got == 0 {
+                break;
+            }
+            if bytes.len() + got as usize > limit {
+                return Err(());
+            }
+            bytes.extend_from_slice(&buf[..got as usize]);
+            let pct = bytes.len() * 100 / limit;
+            if let Some(tx) = progress {
+                if pct >= last + 5 {
+                    last = pct;
+                    let _ = tx.send(format!("Downloading   {pct}%"));
+                }
+            }
+        }
+        Ok(bytes)
     }
 }

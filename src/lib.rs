@@ -1,3 +1,4 @@
+pub mod companion;
 pub mod dialogue;
 pub mod skin;
 pub const PROFILES: [&str; 4] = ["Full Awareness", "Balanced", "Eco", "Silent"];
@@ -109,7 +110,7 @@ pub struct Emblem {
     pub h: i32,
     coverage: Vec<(u32, u16, u8, u8)>,
     sweep: Vec<u8>,
-    last: Option<(u32, i32, i32)>,
+    last: Option<(u32, i32, i32, u32)>,
 }
 impl Emblem {
     pub fn new(width: i32) -> Self {
@@ -208,6 +209,19 @@ impl Emblem {
     }
     // The caller retains the last BGRA surface until a visual parameter changes.
     pub fn paint(&mut self, c: &Config, mode: Mode, ms: u64, dst: &mut [u8]) -> bool {
+        self.react(c, mode, ms, dst, None)
+    }
+    pub fn react(
+        &mut self,
+        c: &Config,
+        mode: Mode,
+        ms: u64,
+        dst: &mut [u8],
+        effect: Option<(u32, u32)>,
+    ) -> bool {
+        let effect = effect.filter(|_| {
+            mode.profile <= 1 && !mode.full && !mode.high && !mode.hidden && mode.interval > 0
+        });
         let phase = if mode.interval == 0 {
             0.5
         } else {
@@ -232,7 +246,9 @@ impl Emblem {
         } else {
             -1000
         };
-        let key = (strength, center, c.brightness);
+        let (accent, boost) = effect.unwrap_or((self.skin.accent, 0));
+        let strength = (strength + boost * 2).min(255);
+        let key = (strength, center, c.brightness, accent);
         if self.last == Some(key) {
             return false;
         }
@@ -264,10 +280,10 @@ impl Emblem {
                 [red, red * (6 + sweep) / 255]
             };
             let a = (white + red).min(255) as u8;
-            if self.skin.id != "crimson" {
+            if self.skin.id != "crimson" || effect.is_some() {
                 let base = self.colors.get(index).copied().unwrap_or([core; 3]);
                 for channel in 0..3 {
-                    let component = (self.skin.accent >> (8 * channel)) & 255;
+                    let component = (accent >> (8 * channel)) & 255;
                     px[channel] = (base[channel] as u32 * c.brightness as u32 / 100
                         + red * (component + sweep).min(255) / 255)
                         .min(a as u32) as u8

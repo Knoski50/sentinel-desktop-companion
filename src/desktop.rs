@@ -163,7 +163,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             }
             1
         }
-        WM_DEVICECHANGE | WM_POWERBROADCAST => {
+        WM_TIMECHANGE | WM_DEVICECHANGE | WM_POWERBROADCAST => {
             PostMessageW(h, WM_APP + 5, m as _, w as _);
             1
         }
@@ -317,7 +317,7 @@ pub unsafe fn run() {
     let mut dirty = true;
     let mut mode = Mode::default();
     let mut usb = monitor::Monitor::register(h);
-    let (sub, ac_registered) = monitor::subscriptions(h);
+    let (sub, mut ac_registered) = monitor::subscriptions(h);
     let mut monitor = monitor::Monitor::default();
     monitor.ac_registered = ac_registered;
     monitor.usb_registered = !usb.is_null();
@@ -328,7 +328,13 @@ pub unsafe fn run() {
     let mut shortcut = 255;
     let mut bound = true;
     let mut updates = update::Updates::default();
+    let mut extra = companion::Data::load();
+    let mut runner = automation::Runner::default();
+    let mut ac_on = false;
+    let mut greeted = false;
+    let mut history_line = false;
     let mut engine = Engine::new(GetTickCount64());
+    engine.pack = extra.pack().cloned();
     let mut bubble: Option<bubble::Bubble> = None;
     let mut test = std::env::args().any(|a| a == "--test-dialogue");
     let mut ram = 0;
@@ -351,6 +357,11 @@ pub unsafe fn run() {
     let mut chat = prev + 1800000;
     loop {
         let now = GetTickCount64();
+        if extra.wants_ac() != ac_on {
+            ac_on = extra.wants_ac();
+            profile = 255;
+            runner.next = 0;
+        }
         if profile != c.profile {
             profile = c.profile;
             dirty = true;
@@ -364,10 +375,11 @@ pub unsafe fn run() {
             if profile < 2 && c.awareness.on("monitor-usb") && usb.is_null() {
                 usb = monitor::Monitor::register(h)
             }
-            if profile == 3 || !c.awareness.on("monitor-power") {
+            if !ac_on && (profile == 3 || !c.awareness.on("monitor-power")) {
                 power_sub.take();
             } else if power_sub.is_none() {
                 let (s, r) = monitor::subscriptions(h);
+                ac_registered = r;
                 power_sub = Some(s);
                 monitor.ac_registered = r;
             } else {
@@ -400,7 +412,11 @@ pub unsafe fn run() {
             mode.interval = 0;
         }
         dirty |= old != mode;
-        let cadence = if !c.visible { 5000 } else { 500 };
+        let cadence = if !c.visible && !ac_on && !extra.master && extra.reminders.is_empty() {
+            5000
+        } else {
+            500
+        };
         if cadence != heartbeat {
             heartbeat = cadence;
             SetTimer(h, 1, cadence, None);
@@ -428,13 +444,86 @@ pub unsafe fn run() {
                 engine.events.push(("ambient", String::new()));
             }
         }
+        let reactive = safe && profile <= 1 && mode.interval != 0;
+        if old.full != mode.full {
+            extra.event(
+                if mode.full { "fullscreen" } else { "desktop" },
+                now,
+                companion::now(),
+                false,
+            );
+            if now < runner.lock {
+                for r in &mut extra.rules {
+                    if companion::feedback(&r.trigger, now, runner.lock) {
+                        r.due = 0;
+                    }
+                }
+            }
+            runner.next = 0;
+        }
+        for &(k, _) in &engine.events {
+            extra.event(k, now, companion::now(), reactive);
+            runner.next = 0
+        }
+        runner.tick(h, &mut extra, &mut c, mode, &monitor, now, &mut dirty);
+        if engine.pack.as_ref().map_or("", |p| p.name.as_str()) != extra.active {
+            engine.pack = extra.pack().cloned();
+        }
+        if c.profile != profile || (!mode.full && c.visible == mode.hidden) {
+            engine.events.clear();
+            continue;
+        }
+        let o = &c.awareness;
+        if extra.dismiss {
+            extra.dismiss = false;
+            if bubble
+                .as_ref()
+                .is_some_and(|b| matches!(b.key, "urgent" | "reminder"))
+            {
+                bubble.take();
+            }
+        }
+        if !greeted {
+            greeted = true;
+            if reactive && o.on("Dialogue") {
+                if let Some(p) = extra.pack().filter(|p| !p.greeting.is_empty()) {
+                    if extra.speak.is_none() {
+                        extra.speak = Some(("test", p.greeting.clone()))
+                    }
+                }
+            }
+        }
+        if !reactive {
+            extra.reaction = None
+        }
         let serial = engine.serial;
-        let message = engine.next(o, mode, now, bubble.as_ref().map(|b| b.key));
+        engine.events.retain(|e| e.0 != "resumed");
+        let speech = extra.speak.take();
+        let pending = engine.next(
+            o,
+            mode,
+            now,
+            if speech.is_some() {
+                Some("test")
+            } else {
+                bubble.as_ref().map(|b| b.key)
+            },
+        );
+        let message = speech.or(pending);
         let message = if let Some(key) = simulation.take().filter(|_| profile != 3) {
+            extra.log("Simulation", &key);
+            if reactive {
+                extra.pulse(&key, now)
+            }
             engine.simulate(&key, o, mode)
         } else {
             message
         };
+        if serial != engine.serial
+            && (engine.decision.contains(':') || engine.decision.contains("queue full"))
+        {
+            extra.log("Suppressed", &engine.decision);
+        }
         if serial != engine.serial {
             events.insert(
                 0,
@@ -470,7 +559,27 @@ pub unsafe fn run() {
         } else {
             message
         };
-        if let Some((k, line)) = message {
+        if let Some((k, mut line)) = message {
+            if let Some(p) = extra.pack() {
+                if !matches!(k, "reminder" | "urgent") {
+                    if let Some(lines) = p.lines.get(k) {
+                        let i = engine.pick(k, lines.len());
+                        line = lines[i].clone();
+                    }
+                    if !p.heading.is_empty() {
+                        line = format!("{}\n{}", p.heading, line)
+                    }
+                    let val = |i: usize| {
+                        monitor.readings[i].map_or("Unavailable".into(), |n| n.to_string())
+                    };
+                    line = line
+                        .replace("{time}", &chrono::Local::now().format("%H:%M").to_string())
+                        .replace("{battery}", &val(5))
+                        .replace("{network}", engine.state("wifi"))
+                        .replace("{temperature}", &val(if k == "gpu_hot" { 4 } else { 3 }));
+                }
+            }
+            history_line = false;
             bubble.take();
             bubble = Some(bubble::Bubble::new(h, k, line, &c, now));
         }
@@ -488,12 +597,17 @@ pub unsafe fn run() {
             if profile == 3
                 || mode.hidden
                 || b.key == "test" && mode.full
-                || b.key != "test" && !allowed(o, mode, b.key)
+                || b.key == "reminder" && mode.full
+                || !matches!(b.key, "test" | "urgent" | "reminder") && !allowed(o, mode, b.key)
                 || (dirty || m.message == WM_TIMER && m.wParam == 3 || m.message == WM_MOUSEMOVE)
                     && !b.update(&c, now)
             {
                 bubble = None
             } else if let Some(line) = b.displayed() {
+                if !history_line {
+                    extra.log("Dialogue", line);
+                    history_line = true;
+                }
                 engine.displayed(b.key, now, o);
                 if engine.last_line != line {
                     speeches.insert(0, line.into());
@@ -549,7 +663,19 @@ pub unsafe fn run() {
             }
         }
         if !mode.hidden && (dirty || m.message == WM_TIMER && m.wParam == 2) {
-            let changed = logo.paint(&c, mode, clock, surface.bytes());
+            let effect = extra.reaction.as_ref().and_then(|(at, p)| {
+                let f = now.saturating_sub(*at) as f32 / p.duration.clamp(200, 5000) as f32;
+                (f < 1.).then(|| {
+                    (
+                        p.color,
+                        ((f * std::f32::consts::PI).sin() * p.strength.min(100) as f32) as u32,
+                    )
+                })
+            });
+            if effect.is_none() {
+                extra.reaction = None
+            }
+            let changed = logo.react(&c, mode, clock, surface.bytes(), effect);
             if changed || old.hidden {
                 surface.present(h, x, y)
             }
@@ -661,9 +787,10 @@ pub unsafe fn run() {
                 mode,
                 clock,
                 dirty
-                    || refresh && p.page == 5
+                    || refresh && matches!(p.page, 5 | 8 | 9 | 10)
                     || (monitor.changed || serial != engine.serial) && matches!(p.page, 0 | 2),
                 &monitor,
+                &extra,
             );
         }
         dirty = false;
@@ -671,14 +798,49 @@ pub unsafe fn run() {
             break;
         }
         let pt = m.pt;
+        if m.message == WM_TIMER && m.wParam == 68 {
+            KillTimer(h, 68);
+            runner.next = 0;
+            continue;
+        }
+        if m.message == WM_APP + 5 && m.wParam == WM_TIMECHANGE as usize
+            || m.message == WM_APP + 5
+                && m.wParam == WM_POWERBROADCAST as usize
+                && matches!(m.lParam as u32, PBT_APMSUSPEND | PBT_APMRESUMEAUTOMATIC)
+        {
+            runner.cancel(&mut extra);
+            dirty = true;
+        }
+        if ac_on
+            && m.message == WM_APP + 5
+            && m.wParam == WM_POWERBROADCAST as usize
+            && m.lParam as u32 == PBT_APMPOWERSTATUSCHANGE
+        {
+            runner.ac_poll = 0;
+            runner.next = 0;
+        }
+        if m.message == WM_APP + 6 && ac_on {
+            if m.wParam < 2 {
+                runner.source(&mut extra, m.wParam == 0, GetTickCount64());
+            } else {
+                runner.cancel(&mut extra)
+            }
+        }
+        if m.message == WM_HOTKEY && m.wParam >= 100 {
+            runner.hotkey(h, &mut extra, m.wParam as i32);
+            dirty = true;
+            continue;
+        }
         if m.message == WM_HOTKEY && m.wParam == 22 {
             c.profile = (c.profile + 1) % 4;
             save(&c);
             continue;
         }
         if m.hwnd == h && profile != 3 && c.awareness.on("Monitoring") && !mode.hidden {
-            if (m.message != WM_APP + 6
-                && !(m.message == WM_APP + 5 && m.wParam == WM_POWERBROADCAST as usize))
+            if (m.message == WM_APP + 5
+                && matches!(m.lParam as u32, PBT_APMSUSPEND | PBT_APMRESUMEAUTOMATIC))
+                || (m.message != WM_APP + 6
+                    && !(m.message == WM_APP + 5 && m.wParam == WM_POWERBROADCAST as usize))
                 || c.awareness.on("monitor-power")
             {
                 monitor.notice(&m, GetTickCount64(), &mut engine);
@@ -692,8 +854,13 @@ pub unsafe fn run() {
             continue;
         }
         if let Some(p) = &mut panel {
-            if m.hwnd == p.h {
-                let close = p.handle(&m, &mut c);
+            if m.hwnd == p.h || p.editing(m.hwnd) {
+                let close = p.handle(&m, &mut c, &mut extra);
+                if extra.changed {
+                    runner.next = 0;
+                    engine.pack = extra.pack().cloned();
+                }
+
                 if std::mem::take(&mut p.restart) {
                     profile = 255;
                 }
@@ -778,6 +945,12 @@ pub unsafe fn run() {
                             wide(label).as_ptr(),
                         );
                     }
+                    AppendMenuW(
+                        menu,
+                        if extra.master { MF_CHECKED } else { 0 },
+                        6,
+                        w!("Automation"),
+                    );
                     AppendMenuW(menu, MF_SEPARATOR, 0, null());
                     for (i, label) in PROFILES.iter().enumerate() {
                         AppendMenuW(
@@ -813,6 +986,10 @@ pub unsafe fn run() {
                     3 => c.pass = !c.pass,
                     4 => place(&mut c),
                     5 => break,
+                    6 => {
+                        extra.master(!extra.master);
+                        runner.next = 0;
+                    }
                     10..=13 => c.profile = (selection - 10) as u8,
                     _ => continue,
                 }
@@ -826,6 +1003,7 @@ pub unsafe fn run() {
         }
     }
     save(&c);
+    extra.store();
     drop(updates);
     UnregisterHotKey(h, 22);
     drop(power_sub);
@@ -839,6 +1017,7 @@ pub unsafe fn run() {
 }
 mod panel;
 use panel::Panel;
+mod automation;
 mod bubble;
 mod monitor;
 use sentinel::dialogue::*;

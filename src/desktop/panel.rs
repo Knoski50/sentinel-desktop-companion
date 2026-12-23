@@ -10,7 +10,8 @@ pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r:
 }
 use sentinel::dialogue::{lines, ROWS};
 use std::collections::HashMap;
-const PAGES: [&str; 8] = [
+mod extra;
+const PAGES: [&str; 11] = [
     "Overview",
     "Appearance",
     "Monitoring",
@@ -19,6 +20,9 @@ const PAGES: [&str; 8] = [
     "Diagnostics",
     "Updates",
     "Settings",
+    "History",
+    "Reminders",
+    "Automation",
 ];
 const WHITE: u32 = 0xf6f6fa;
 const DIM: u32 = 0xa3a4b1;
@@ -315,6 +319,39 @@ impl Canvas {
                 (1, 17, 17, 17),
                 (17, 17, 17, 13),
             ],
+            8 => &[
+                (1, 7, 5, 7),
+                (1, 7, 1, 3),
+                (1, 7, 6, 2),
+                (6, 2, 13, 2),
+                (13, 2, 17, 6),
+                (17, 6, 17, 12),
+                (17, 12, 13, 16),
+                (13, 16, 6, 16),
+                (6, 16, 3, 13),
+                (9, 5, 9, 10),
+                (9, 10, 12, 11),
+            ],
+            9 => &[
+                (2, 14, 4, 11),
+                (4, 11, 4, 6),
+                (4, 6, 7, 3),
+                (7, 3, 11, 3),
+                (11, 3, 14, 6),
+                (14, 6, 14, 11),
+                (14, 11, 16, 14),
+                (16, 14, 2, 14),
+                (8, 17, 10, 17),
+                (9, 1, 9, 3),
+            ],
+            10 => &[
+                (10, 1, 3, 10),
+                (3, 10, 9, 10),
+                (9, 10, 7, 17),
+                (7, 17, 16, 7),
+                (16, 7, 10, 7),
+                (10, 7, 10, 1),
+            ],
             _ => {
                 for (a, b) in [(4, 3), (12, 9), (7, 15)] {
                     self.rect(x, y + b, 18, 2, 1, c);
@@ -392,6 +429,7 @@ impl Art {
     }
 }
 pub struct Panel {
+    editor: extra::Editor,
     pub restart: bool,
     pub h: HWND,
     pub page: usize,
@@ -467,6 +505,7 @@ impl Panel {
         let _ = fs::create_dir_all(skin::root().with_file_name("Import"));
         Self {
             restart: false,
+            editor: Default::default(),
             h,
             page: 0,
             x,
@@ -508,6 +547,7 @@ impl Panel {
         clock: u64,
         dirty: bool,
         mon: &monitor::Monitor,
+        d: &companion::Data,
     ) {
         let preview = matches!(self.page, 0 | 1) && self.scroll < 170;
         if !dirty && (self.scroll > 0 || !preview || m.interval == 0 || clock < self.next) {
@@ -635,6 +675,7 @@ impl Panel {
                     let (k, _, _, max, _) = ROWS[i];
                     let n = o.get(k);
                     let v = match k {
+                        "Personality" if !d.active.is_empty() => d.active.clone(),
                         "Personality" => ["Gamer", "Sarcastic", "Professional"][n as usize].into(),
                         "Position" => ["Above left", "Above right", "Below left", "Below right"]
                             [n as usize]
@@ -702,7 +743,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.0    /    {}",
+                        "Version 0.3.1    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -817,7 +858,12 @@ impl Panel {
                     );
                 }
                 y += (n + cols - 1) / cols * 128;
-                b.button((x, y, width / 2 - 4, 37), "import", "Import folders", false);
+                b.button(
+                    (x, y, width / 2 - 4, 37),
+                    "import",
+                    "Import folders or ZIP",
+                    false,
+                );
                 let id = if emblem { &c.emblem } else { &c.dialogue_skin };
                 if self.skins.iter().skip(8).any(|s| s.id == *id) {
                     b.button(
@@ -1019,7 +1065,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.0");
+                row!("", "Installed version", "0.3.1");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1079,11 +1125,16 @@ impl Panel {
                 );
                 y += 60;
                 sec!("About");
-                row!("", "Sentinel", "0.3.0   /   Windows x64");
+                row!("", "Sentinel", "0.3.1   /   Windows x64");
                 row!("", "Rendering", "Native GDI");
                 row!("", "Project", "Knoski50 / Sentinel");
             }
+            self.editor.draw(b, d, page, x, &mut y, width, &self.events);
             self.max = (y + self.scroll - h + 44).max(0);
+            if self.scroll > self.max {
+                self.scroll = self.max;
+                PostMessageW(self.h, WM_APP + 1, 0, 0);
+            }
             b.rect(0, 0, side, h + 2, 0, 0x17181e);
             b.rect(side, 0, 1, h, 0, EDGE);
             b.rect(0, 0, w + 2, 72, 0, 0x17181e);
@@ -1096,7 +1147,7 @@ impl Panel {
             b.text("SENTINEL", 54, 20, side - 62, 21, WHITE, true, 0);
             b.text(PAGES[page], x, 17, width - 38, 25, WHITE, true, 0);
             b.text("×", w - 53, 14, 38, 26, DIM, false, DT_CENTER);
-            let gap = ((h - 178) / 8).clamp(32, 48);
+            let gap = ((h - 178) / 11).clamp(28, 43);
             for (i, n) in PAGES.iter().enumerate() {
                 let v = 87 + gap * i as i32;
                 let hot = b.hit((12, v, side - 24, gap - 4), &format!("nav{i}"));
@@ -1153,7 +1204,7 @@ impl Panel {
             b.text(state(m), 38, h - 29, side - 42, 13, DIM, false, 0);
             b.text(
                 if self.note.is_empty() {
-                    "Sentinel   /   0.3.0"
+                    "Sentinel   /   0.3.1"
                 } else {
                     &self.note
                 },
@@ -1179,7 +1230,38 @@ impl Panel {
             ShowWindow(self.h, SW_SHOWNOACTIVATE);
         }
     }
-    pub unsafe fn handle(&mut self, m: &MSG, c: &mut Config) -> bool {
+    pub fn editing(&self, h: HWND) -> bool {
+        self.editor.input.as_ref().is_some_and(|v| v.0 == h)
+    }
+    pub unsafe fn handle(&mut self, m: &MSG, c: &mut Config, d: &mut companion::Data) -> bool {
+        if self.editing(m.hwnd) {
+            if m.message == WM_KEYDOWN && matches!(m.wParam, 13 | 27) {
+                let mut buf = [0; 6400];
+                let n = GetWindowTextW(m.hwnd, buf.as_mut_ptr(), 6400);
+                let k = self.editor.input.as_ref().unwrap().1.clone();
+                self.editor.close();
+                self.note.clear();
+                if m.wParam == 13 {
+                    self.note = self.editor.change(
+                        self.h,
+                        &k,
+                        1,
+                        d,
+                        &self.events,
+                        Some(String::from_utf16_lossy(&buf[..n as usize])),
+                    );
+                    d.changed = true;
+                }
+            } else {
+                TranslateMessage(m);
+                DispatchMessageW(m);
+            }
+            return false;
+        }
+        if m.message == WM_LBUTTONDOWN {
+            self.editor.close()
+        }
+
         let (px, py) = (m.pt.x - self.x, m.pt.y - self.y);
         let b = &mut self.b;
         let (x, y) = (px * 96 / b.d, py * 96 / b.d);
@@ -1228,6 +1310,18 @@ impl Panel {
                     let key = id.trim_start_matches('-');
                     let num = |at: usize| key[at..].parse::<usize>().unwrap_or_default();
                     match key {
+                        "cancel" => self.action = 3,
+                        _ if key.starts_with("ex") => {
+                            self.note =
+                                self.editor
+                                    .change(self.h, &key[2..], delta, d, &self.events, None);
+                            d.changed = true;
+                        }
+                        "opt18" => {
+                            d.active.clear();
+                            d.changed = true;
+                            c.awareness.adjust(18, delta)
+                        }
                         "visible" => c.visible = !c.visible,
                         "animate" => c.animate = !c.animate,
                         "pass" => c.pass = !c.pass,
@@ -1276,7 +1370,7 @@ impl Panel {
                             }
                         }
                         "import" => {
-                            let n = skin::import();
+                            let n = d.imports();
                             self.note =
                                 format!("{n} imported   •   Existing or invalid folders skipped");
                             self.skins = skin::catalog();
@@ -1387,6 +1481,7 @@ impl Panel {
 impl Drop for Panel {
     fn drop(&mut self) {
         unsafe {
+            self.editor.close();
             KillTimer(self.h, 77);
             DestroyWindow(self.h);
         }

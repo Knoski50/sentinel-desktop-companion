@@ -474,6 +474,9 @@ impl Monitor {
                     if GetLastInputInfo(&mut li) != 0 {
                         let elapsed = GetTickCount().wrapping_sub(li.dwTime) as u64;
                         if elapsed < o.get("Idle minutes") as u64 * 60000 {
+                            if self.idle != 0 {
+                                e.events.push(("resumed", String::new()));
+                            }
                             self.idle = 0
                         } else if now >= self.idle {
                             if self.idle != 0

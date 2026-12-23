@@ -1,7 +1,15 @@
-# Sentinel 0.3.0
+# Sentinel 0.3.1
 
-The settings panel now draws at the monitor's native resolution. Eight sidebar pages, a persistent profile control, status bar and saved window geometry replace the stretched settings canvas.
+Download **Sentinel-Setup-x64.exe** for per-user installation or extract **Sentinel-Portable-x64.zip** to a writable folder. These unsigned builds target Windows 10 and 11 x64. Existing settings and skins stay under %LOCALAPPDATA%\\Sentinel.
 
-Choose Crimson, Azure, Phantom or Monochrome independently of ROG Tactical, Frost Glass, Minimal or Cyberpunk. Import validated folders and keep your personality and performance preferences. Monitoring categories, event dialogue switches, sensor readings and simulations are available directly.
+- Public update discovery and downloads use WinHTTP, with cancellation, size checks and SHA-256 verification. No GitHub credentials are needed.
+- History adds search, categories, retention and JSON export. Disk persistence is opt-in.
+- Appearance adds configurable reaction pulses. Dialogue adds custom personalities, responses and ZIP imports.
+- Reminders support local dates, weekdays, intervals, snooze and fullscreen permission.
+- Automation adds per-rule switches, delays, conditions, hotkeys and action history. Automation, both display templates and local commands are off initially.
 
-GitHub release checks now support public access without a token and retain Windows Credential Manager support for private access. No automatic installation. This unsigned build is for review.
+## Before enabling projection
+
+Review both rules and test on your own laptop with a working internal screen. A three-second stable AC loss requests Duplicate. Restoration requests Second screen only. Support depends on the Windows display driver and attached outputs. Physical power transitions and topology recovery have not been verified on an external monitor. Keep Win+P available.
+
+See [the companion guide](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.3.1/docs/companion.md) and [testing limits](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.3.1/docs/performance.md).

@@ -81,6 +81,7 @@ pub fn allowed(o: &Options, m: Mode, k: &str) -> bool {
 }
 #[derive(Default)]
 pub struct Engine {
+    pub pack: Option<crate::companion::Pack>,
     pub db: Map<String, Vec<String>>,
     pub events: Vec<(&'static str, String)>,
     states: Map<&'static str, String>,
@@ -155,11 +156,36 @@ impl Engine {
             )
         })
     }
+    pub fn pick(&mut self, k: &str, len: usize) -> usize {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        let mut n = self.seed as usize % len;
+        if self.history.get(k).is_some_and(|x| x.0 == n) {
+            n = (n + 1) % len
+        }
+        if let Some((_, i)) = self.pending.as_mut() {
+            *i = n
+        }
+        n
+    }
     pub fn displayed(&mut self, k: &str, now: u64, o: &Options) {
         if let Some((id, i)) = self.pending.take() {
             if id == k {
-                self.history
-                    .insert(id, (i, now + o.get("Repeat cooldown") as u64 * 1000));
+                self.history.insert(
+                    id,
+                    (
+                        i,
+                        now + self
+                            .pack
+                            .as_ref()
+                            .and_then(|p| p.cooldown.get(k))
+                            .copied()
+                            .unwrap_or(o.get("Repeat cooldown") as u32)
+                            as u64
+                            * 1000,
+                    ),
+                );
             }
         }
     }
@@ -216,7 +242,12 @@ impl Engine {
                 "monitoring off"
             } else if !o.on("Dialogue") {
                 "dialogue off"
-            } else if !o.on(key) {
+            } else if !o.on(key)
+                || self
+                    .pack
+                    .as_ref()
+                    .is_some_and(|p| p.disabled.iter().any(|v| v == key))
+            {
                 "event off"
             } else if !allowed(o, m, key) {
                 if m.full {
