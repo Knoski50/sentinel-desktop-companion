@@ -66,6 +66,7 @@ unsafe fn mains() -> Option<bool> {
 pub struct Runner {
     keys: Vec<(i32, u64, bool)>,
     jobs: Vec<(u64, Child, u64)>,
+    waiting: Vec<u64>,
     pub next: u64,
     pub ac_poll: u64,
     deadline: i64,
@@ -83,13 +84,28 @@ impl Drop for Runner {
 impl Runner {
     pub unsafe fn hotkey(&mut self, h: HWND, d: &mut Data, id: i32) {
         if let Some(&(_, rule, run)) = self.keys.iter().find(|k| k.0 == id) {
-            if rule == 0 {
+            if rule == u64::MAX {
+                d.log("Action", &format!("Automation • {}", d.status()));
+            } else if rule == 0 {
                 d.master(!run && !d.master)
             } else if let Some(i) = d.rules.iter().position(|r| r.id == rule) {
                 if !run {
                     d.toggle_rule(i)
                 } else if d.master && d.rules[i].enabled {
                     d.rules[i].schedule(GetTickCount64(), now());
+                    d.log(
+                        "Action",
+                        &format!(
+                            "Rule {rule} • {}",
+                            if d.rules[i].due != 0 {
+                                "Hotkey requested"
+                            } else {
+                                "Cooldown"
+                            }
+                        ),
+                    );
+                } else {
+                    d.log("Action", &format!("Rule {rule} • Disabled"));
                 }
             }
             self.next = 0;
@@ -101,20 +117,25 @@ impl Runner {
             UnregisterHotKey(h, id);
         }
         d.conflicts.clear();
-        let mut entries = vec![(d.emergency, 0, true), (d.toggle, 0, false)];
+        let mut entries = vec![
+            (d.emergency, 0, true),
+            (d.toggle, 0, false),
+            (d.summary, u64::MAX, true),
+        ];
         for r in &d.rules {
             entries.extend([(r.toggle, r.id, false), (r.run, r.id, true)])
         }
-        let mut used = 0;
+        let mut used = std::collections::HashSet::new();
         for (i, (k, r, b)) in entries.into_iter().enumerate() {
-            if !(1..=26).contains(&k) {
+            if k == 0 {
                 continue;
             }
             let id = 100 + i as i32;
-            if conflict(&mut used, k)
-                || RegisterHotKey(h, id, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 64 + k as u32) == 0
-            {
-                d.conflicts.push((64 + k) as char)
+            let (mods, v) = binding(k);
+            if !used.insert((mods, v)) || RegisterHotKey(h, id, mods | MOD_NOREPEAT, v) == 0 {
+                let name = shortcut_name(k);
+                d.conflicts.push_str(&format!(" {name}"));
+                d.log("Failure", &format!("Shortcut unavailable • {name}"));
             } else {
                 self.keys.push((id, r, b))
             }
@@ -233,8 +254,10 @@ impl Runner {
             }
         }
         self.jobs.retain_mut(|(id, p, until)| {
+            let mut code = None;
             let result = match p.try_wait() {
                 Ok(Some(s)) => {
+                    code = s.code();
                     if s.success() {
                         "Command completed"
                     } else {
@@ -249,7 +272,11 @@ impl Runner {
                 }
             };
             if let Some(r) = d.rules.iter_mut().find(|r| r.id == *id) {
-                r.result = result.into()
+                r.failed |= result != "Command completed";
+                r.result = format!(
+                    "{result}{}",
+                    code.map_or(String::new(), |n| format!(" • exit {n}"))
+                )
             }
             d.log(
                 if result == "Command completed" {
@@ -257,8 +284,13 @@ impl Runner {
                 } else {
                     "Failure"
                 },
-                &format!("Rule {id} • {result}"),
+                &format!(
+                    "Rule {id} • {result}{}",
+                    code.map_or(String::new(), |n| format!(" • exit {n}"))
+                ),
             );
+            d.running.retain(|x| x != id);
+            *dirty = true;
             d.save();
             false
         });
@@ -310,6 +342,9 @@ impl Runner {
                 r.due = 0;
                 if r.ac() && mains() != Some(r.trigger == "plug") {
                     r.result = "Cancelled • AC not confirmed".into();
+                    let msg = format!("Rule {} • {}", r.id, r.result);
+                    self.waiting.retain(|id| *id != r.id);
+                    d.log("Action", &msg);
                     continue;
                 }
             }
@@ -324,14 +359,25 @@ impl Runner {
                 }
             {
                 r.result = "Condition unmet".into();
+                let msg = format!("Rule {} • {}", r.id, r.result);
+                self.waiting.retain(|id| *id != r.id);
+                d.log("Action", &msg);
                 continue;
             }
             if !manual && feedback(&r.trigger, ms, self.lock) {
                 r.result = "Loop prevented".into();
+                let msg = format!("Rule {} • {}", r.id, r.result);
+                self.waiting.retain(|id| *id != r.id);
+                d.log("Action", &msg);
                 continue;
             }
             let actions = r.actions.clone();
+            r.failed = false;
+            self.waiting.retain(|x| *x != id);
             r.last = t;
+            if manual {
+                d.log("Action", &format!("Rule {id} • Manual test"));
+            }
             let mut summary = vec![];
             for a in actions {
                 let result = self.apply(d, c, m, ms, id, &a);
@@ -343,6 +389,7 @@ impl Runner {
                 {
                     self.lock = ms + 5000
                 }
+                d.rules[i].failed |= result.is_err();
                 let msg = format!("{} • {}", a.op, result.unwrap_or_else(|e| e));
                 d.log(
                     if result.is_ok() { "Action" } else { "Failure" },
@@ -355,6 +402,13 @@ impl Runner {
             super::save(c);
             *dirty = true;
         }
+        for id in self.waiting.drain(..) {
+            if !d.rules.iter().any(|r| r.id == id && r.due != 0) {
+                d.log("Action", &format!("Rule {id} • Pending action cancelled"));
+            }
+        }
+        self.waiting
+            .extend(d.rules.iter().filter(|r| r.due != 0).map(|r| r.id));
         if self.next < ms + 1000 {
             SetTimer(h, 68, (self.next.saturating_sub(ms)).max(10) as u32, None);
         }
@@ -371,12 +425,7 @@ impl Runner {
         let v = a.value.as_str();
         match a.op.as_str() {
             "Projection" => return project(v),
-            "Profile" => {
-                c.profile = PROFILES
-                    .iter()
-                    .position(|x| *x == v)
-                    .ok_or("Unknown profile")? as u8
-            }
+            "Profile" => c.profile = profile_target(v).ok_or("Unknown profile")?,
             "Emblem" | "Dialogue skin" => {
                 let emblem = a.op == "Emblem";
                 let s = skin::load(v, if emblem { "emblem" } else { "dialogue" });
@@ -450,6 +499,7 @@ impl Runner {
                 let proc = child.spawn().map_err(|_| "Launch failed")?;
                 if cmd {
                     self.jobs.push((id, proc, ms + 30000));
+                    d.running.push(id);
                     return Ok("Started");
                 }
             }

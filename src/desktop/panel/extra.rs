@@ -15,6 +15,8 @@ const CATS: [&str; 9] = [
 const CONDITIONS: [&str; 5] = ["", "AC", "Battery", "Desktop", "Fullscreen"];
 #[derive(Default)]
 pub(super) struct Editor {
+    tab: usize,
+    pub detail: bool,
     pub input: Option<(HWND, String)>,
     search: String,
     cat: usize,
@@ -28,15 +30,32 @@ pub(super) struct Editor {
 fn step(n: usize, z: i32, len: usize) -> usize {
     (n as i32 + z).rem_euclid(len.max(1) as i32) as usize
 }
-fn cycle(s: &str, z: i32, a: &[&str]) -> String {
-    a[step(a.iter().position(|t| *t == s).unwrap_or(0), z, a.len())].into()
+fn key(k: u16) -> String {
+    shortcut_name(k)
 }
-fn key(k: u8) -> String {
-    if k == 0 {
-        "None".into()
-    } else {
-        format!("Ctrl Shift {}", (64 + k.min(26)) as char)
+pub(super) unsafe fn choose(h: HWND, list: &[&str]) -> Option<usize> {
+    let menu = CreatePopupMenu();
+    for (i, v) in list.iter().enumerate() {
+        AppendMenuW(
+            menu,
+            0,
+            i + 1,
+            wide(if v.is_empty() { "None" } else { v }).as_ptr(),
+        );
     }
+    let mut pt = zeroed();
+    GetCursorPos(&mut pt);
+    let n = TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON,
+        pt.x,
+        pt.y,
+        0,
+        h,
+        null(),
+    );
+    DestroyMenu(menu);
+    (n as usize).checked_sub(1)
 }
 impl Editor {
     pub(super) unsafe fn draw(
@@ -49,15 +68,64 @@ impl Editor {
         w: i32,
         events: &[String],
     ) {
+        let top = *y;
+        let mut left = top;
+        let lx = x;
+        let lw = (w / 3).min(220);
+        let split = matches!(page, 1 | 3 | 9 | 10);
+        let (x, w) = if split {
+            (x + lw + 12, w - lw - 12)
+        } else {
+            (x, w)
+        };
+        macro_rules! item {
+            ($id:expr,$title:expr,$on:expr) => {{
+                b.button((lx, left, lw, 32), $id, $title, $on);
+                left += 37;
+            }};
+        }
         macro_rules! row {
-            ($k:expr,$t:expr,$v:expr) => {
-                b.row(x, y, w, concat!("ex", $k), $t, &$v.to_string())
-            };
+            ($k:expr,$t:expr,$v:expr) => {{
+                let v = $v.to_string();
+                let key = concat!("ex", $k);
+                if matches!(
+                    $k,
+                    "trigger"
+                        | "condition"
+                        | "action"
+                        | "op"
+                        | "mode"
+                        | "event"
+                        | "cat"
+                        | "toggle"
+                        | "run"
+                        | "all"
+                        | "stop"
+                        | "summary"
+                ) {
+                    let a = (x, *y, w, 32);
+                    b.tile(a, key, false);
+                    b.text($t, x + 9, *y + 5, w / 2 - 10, 13, DIM, false, 0);
+                    b.text(
+                        &format!("{}  ›", v),
+                        x + w / 2 - 6,
+                        *y + 5,
+                        w / 2,
+                        13,
+                        WHITE,
+                        true,
+                        DT_RIGHT,
+                    );
+                    *y += 37;
+                } else {
+                    b.row(x, y, w, key, $t, &v)
+                }
+            }};
         }
         macro_rules! btn {
             ($k:expr,$t:expr) => {{
-                b.button((x, *y, w, 38), $k, $t, false);
-                *y += 46
+                b.button((x, *y, w, 32), $k, $t, false);
+                *y += 37
             }};
         }
         macro_rules! line {
@@ -73,9 +141,11 @@ impl Editor {
         }
         match page {
             1 => {
-                sec!("Event reactions");
+                for (i, k) in d.pulses.keys().enumerate() {
+                    item!(&format!("exrx{i}"), &k.replace('_', " "), self.pulse == i)
+                }
                 if let Some((k, p)) = d.pulses.iter().nth(self.pulse) {
-                    row!("pulse", "Reaction", k);
+                    sec!(&format!("{k}  /  Reaction"));
                     row!("on", "Enabled", yes(p.enabled));
                     row!("dur", "Duration • ms", p.duration);
                     row!("strength", "Intensity • %", p.strength);
@@ -83,12 +153,12 @@ impl Editor {
                 }
             }
             3 => {
-                sec!("Custom personalities");
-                line!("Select a built-in personality above to leave a custom pack.");
-                btn!("exnewpack", "Create personality");
-                btn!("import", "Import from Sentinel / Import");
+                item!("exnewpack", "+ Personality", false);
+                item!("import", "Import", false);
+                for (i, p) in d.packs.iter().enumerate() {
+                    item!(&format!("expk{i}"), &p.name, i == self.pack)
+                }
                 if let Some(p) = d.packs.get(self.pack) {
-                    row!("pack", "Edit personality", p.name);
                     btn!(
                         "exuse",
                         if d.active == p.name {
@@ -109,7 +179,7 @@ impl Editor {
                     let k = &events[self.event];
                     row!("event", "Event", k);
                     row!("allow", "Enabled", yes(!p.disabled.contains(k)));
-                    line!("Separate responses with |    •    {time}  {battery}  {network}  {temperature}");
+                    line!("Use | between responses. Example: Ready at {time}.");
                     btn!(
                         "exlines",
                         &p.lines
@@ -129,6 +199,13 @@ impl Editor {
                     btn!("exexport", "Export personality.json");
                     btn!("exdrop", "Remove personality");
                 }
+            }
+            7 => {
+                sec!("Automation feedback");
+                row!("notices", "Status notifications", yes(d.notices));
+                row!("seconds", "Duration in seconds", d.seconds);
+                row!("nf", "Show during fullscreen", yes(d.notify_full));
+                row!("dot", "Emblem indicator", yes(d.indicator));
             }
             6 => btn!("cancel", "Cancel transfer"),
             8 => {
@@ -154,28 +231,19 @@ impl Editor {
                 }
             }
             9 => {
-                if let Some(r) = d.selected.and_then(|i| d.reminders.get(i)) {
-                    sec!(&r.name);
-                    btn!("exsnooze", "Snooze for five minutes");
-                    btn!("exdismiss", "Dismiss")
+                item!("exnewrem", "+ Reminder", false);
+                if d.selected.is_some() {
+                    item!("exsnooze", "Snooze 5 min", false);
+                    item!("exdismiss", "Dismiss", false);
                 }
-                btn!("exnewrem", "Add reminder");
                 for (i, r) in d.reminders.iter().enumerate() {
-                    b.button(
-                        (x, *y, w, 39),
+                    item!(
                         &format!("exrem{i}"),
-                        &format!(
-                            "{}    •    {}",
-                            r.name,
-                            if r.due() == 0 {
-                                "Disabled".into()
-                            } else {
-                                time(r.due())
-                            }
-                        ),
-                        i == self.rem,
+                        &format!("{} {}", if r.enabled { "●" } else { "○" }, r.name),
+                        i == self.rem
                     );
-                    *y += 46
+                    b.text(&time(r.due()), lx + 6, left, lw - 6, 12, DIM, false, 0);
+                    left += 24;
                 }
                 if let Some(r) = d.reminders.get(self.rem) {
                     sec!("Schedule   /   local time");
@@ -183,141 +251,159 @@ impl Editor {
                     btn!("exname", &format!("Name   •   {}", r.name));
                     btn!("exmessage", &format!("Message   •   {}", r.message));
                     btn!("exdate", &format!("Date and time   •   {}", time(r.next)));
-                    line!("Weekdays 1–7 (Mon–Sun). Leave blank for once. 1234567 repeats daily.");
+                    line!("Mon–Sun = 1–7  •  Blank = once");
                     btn!("exweek", &format!("Weekdays   •   {}", r.days));
                     btn!(
                         "exinterval",
-                        &format!(
-                            "Repeat every {} minutes   •   0 disables interval",
-                            r.interval
-                        )
+                        &format!("Interval  •  {} min (0 = off)", r.interval)
                     );
                     row!("full", "Allow in fullscreen", yes(r.full));
                     btn!("exdelete", "Delete reminder");
                 }
             }
             10 => {
-                row!("master", "Automation", yes(d.master));
-                btn!("exnew", "Add rule");
+                item!(
+                    "exmaster",
+                    &format!("Master  •  {}", yes(d.master)),
+                    d.master
+                );
+                item!("exnew", "+ Rule", false);
+                if !d.rules.is_empty() {
+                    item!("extest", "Test selected", false);
+                }
                 for (i, r) in d.rules.iter().enumerate() {
-                    let state = if !r.enabled {
-                        "Disabled"
-                    } else if !d.master {
-                        "Paused"
-                    } else if d.suspended.contains(&r.id) {
-                        "Suspended"
-                    } else if r.due != 0 {
-                        "Pending"
-                    } else {
-                        "Ready"
-                    };
                     b.button(
-                        (x, *y, w - 75, 40),
+                        (lx, left, lw - 46, 32),
                         &format!("exrule{i}"),
-                        &format!("{}    /    {state}", r.name),
+                        &r.name,
                         i == self.rule,
                     );
                     b.button(
-                        (x + w - 68, *y, 68, 40),
+                        (lx + lw - 43, left, 43, 32),
                         &format!("exswitch{i}"),
                         yes(r.enabled),
                         r.enabled,
                     );
-                    *y += 48
+                    left += 34;
+                    b.text(
+                        d.state(r),
+                        lx + 5,
+                        left,
+                        lw - 6,
+                        12,
+                        if r.failed { RED } else { DIM },
+                        false,
+                        0,
+                    );
+                    left += 25;
                 }
+                sec!(&format!("Automation   /   {}", d.status()));
+                let col = w / 3;
+                for (i, name) in ["Trigger", "Actions", "Shortcuts"].iter().enumerate() {
+                    b.button(
+                        (x + i as i32 * col, *y, col - 4, 33),
+                        &format!("extab{i}"),
+                        name,
+                        self.tab == i,
+                    )
+                }
+                *y += 39;
                 if let Some(r) = d.rules.get(self.rule) {
-                    sec!(&format!("Rule {}   /   {}", r.id, r.name));
-                    if d.suspended.contains(&r.id) {
-                        line!(
+                    if self.tab == 0 {
+                        sec!(&format!("Rule {}   /   {}", r.id, r.name));
+                        if d.suspended.contains(&r.id) {
+                            line!(
                             "Trigger unavailable with current sensor, monitor or profile settings."
                         )
-                    }
-                    btn!("exrname", &r.name);
-                    let label = match r.trigger.as_str() {
-                        "unplug" => "AC disconnected",
-                        "plug" => "AC connected",
-                        "low" => "Low battery",
-                        "wifi_change" => "Wi-Fi changed",
-                        "usb_in" => "USB connected",
-                        "usb_out" => "USB removed",
-                        "desktop" => "Exit fullscreen",
-                        "fullscreen" => "Enter fullscreen",
-                        "cpu_hot" => "CPU temperature",
-                        "gpu_hot" => "GPU temperature",
-                        "wifi_on" => "Wi-Fi connected",
-                        "wifi_off" => "Wi-Fi lost",
-                        s => s,
-                    };
-                    row!("trigger", "Trigger", label);
-                    if r.metric().is_some() {
-                        row!("threshold", "Threshold • % or °C", r.threshold)
-                    }
-                    row!(
-                        "condition",
-                        "Condition",
-                        if r.condition.is_empty() {
-                            "None"
-                        } else {
-                            &r.condition
                         }
-                    );
-                    row!("stable", "Continuous state • seconds", r.stable);
-                    row!("delay", "Extra delay • seconds", r.delay);
-                    row!("wait", "Cooldown • seconds", r.cooldown);
-                    sec!("Actions");
-                    if let Some(a) = r.actions.get(self.action) {
+                        btn!("exrname", &r.name);
+                        let label = match r.trigger.as_str() {
+                            "unplug" => "AC disconnected",
+                            "plug" => "AC connected",
+                            "low" => "Low battery",
+                            "wifi_change" => "Wi-Fi changed",
+                            "usb_in" => "USB connected",
+                            "usb_out" => "USB removed",
+                            "desktop" => "Exit fullscreen",
+                            "fullscreen" => "Enter fullscreen",
+                            "cpu_hot" => "CPU temperature",
+                            "gpu_hot" => "GPU temperature",
+                            "wifi_on" => "Wi-Fi connected",
+                            "wifi_off" => "Wi-Fi lost",
+                            s => s,
+                        };
+                        row!("trigger", "Trigger", label);
+                        if r.metric().is_some() {
+                            row!("threshold", "Threshold • % or °C", r.threshold)
+                        }
                         row!(
-                            "action",
-                            "Action",
-                            format!("{} / {}", self.action + 1, r.actions.len())
+                            "condition",
+                            "Condition",
+                            if r.condition.is_empty() {
+                                "None"
+                            } else {
+                                &r.condition
+                            }
                         );
-                        row!("op", "Operation", a.op);
-                        match a.op.as_str() {
-                            "Projection" | "Profile" => row!("mode", "Target", a.value),
-                            "Show" | "Hide" | "Pulse" => {}
-                            _ => {
-                                line!(match a.op.as_str() {
-                                    "Launch" | "Command" => "Absolute local .exe path",
-                                    "Say" => "Dialogue message",
-                                    "Personality" => "Personality name",
-                                    _ => "Skin ID",
-                                });
-                                btn!("exvalue", &format!("Edit   •   {}", a.value));
-                                if a.op == "Command" {
-                                    btn!(
-                                        "exargs",
-                                        "Edit arguments   •   stored locally in plain text"
-                                    )
+                        row!("stable", "Continuous state • seconds", r.stable);
+                        row!("delay", "Extra delay • seconds", r.delay);
+                        row!("wait", "Cooldown • seconds", r.cooldown);
+                        btn!("exremove", "Remove rule");
+                    } else if self.tab == 1 {
+                        if let Some(a) = r.actions.get(self.action) {
+                            row!(
+                                "action",
+                                "Action",
+                                format!("{} / {}", self.action + 1, r.actions.len())
+                            );
+                            row!("op", "Operation", a.op);
+                            match a.op.as_str() {
+                                "Projection" | "Profile" => row!("mode", "Target", a.value),
+                                "Show" | "Hide" | "Pulse" => {}
+                                _ => {
+                                    line!(match a.op.as_str() {
+                                        "Launch" | "Command" => "Absolute local .exe path",
+                                        "Say" => "Dialogue message",
+                                        "Personality" => "Personality name",
+                                        _ => "Skin ID",
+                                    });
+                                    btn!("exvalue", &format!("Edit   •   {}", a.value));
+                                    if a.op == "Command" {
+                                        btn!(
+                                            "exargs",
+                                            "Edit arguments   •   stored locally in plain text"
+                                        )
+                                    }
                                 }
                             }
+                            if r.actions.len() > 1 {
+                                btn!("exminus", "Remove this action")
+                            }
                         }
-                        if r.actions.len() > 1 {
-                            btn!("exminus", "Remove this action")
+                        btn!("explus", "Add action");
+                        line!(&format!("Last run  •  {}", time(r.last)));
+                        for v in r.result.split(" | ") {
+                            line!(v)
                         }
+                    } else {
+                        row!("toggle", "Toggle this rule", key(r.toggle));
+                        row!("run", "Run this rule", key(r.run));
                     }
-                    btn!("explus", "Add action");
-                    row!("toggle", "Toggle this rule", key(r.toggle));
-                    row!("run", "Run this rule", key(r.run));
-                    line!(&format!("Last execution   •   {}", time(r.last)));
-                    for s in r.result.split(" | ") {
-                        line!(s)
-                    }
-                    btn!("extest", "Test actions now");
-                    btn!("exremove", "Remove rule")
                 }
-                sec!("Global shortcuts and permissions");
-                row!("all", "Toggle automation", key(d.toggle));
-                row!("stop", "Emergency disable", key(d.emergency));
-                row!("commands", "Permit local commands", yes(d.commands));
-                if !d.conflicts.is_empty() {
-                    line!(&format!(
-                        "Unavailable Ctrl Shift keys   •   {}",
-                        d.conflicts
-                    ))
+                if self.tab == 2 {
+                    sec!("Global shortcuts and permissions");
+                    row!("summary", "Status summary", key(d.summary));
+                    row!("all", "Toggle automation", key(d.toggle));
+                    row!("stop", "Emergency disable", key(d.emergency));
+                    row!("commands", "Permit local commands", yes(d.commands));
+                    if !d.conflicts.is_empty() {
+                        line!(&format!("Unavailable shortcuts   •   {}", d.conflicts))
+                    }
                 }
             }
             _ => {}
         }
+        *y = (*y).max(left);
     }
     pub(super) unsafe fn close(&mut self) {
         if let Some((h, _)) = self.input.take() {
@@ -340,13 +426,41 @@ impl Editor {
                     $v = s
                 } else {
                     self.open(h, k, &$v.clone());
-                    return "Enter to save   /   Esc to cancel".into();
+                    return "Unsaved • Enter to save   /   Esc to cancel".into();
                 }
             };
         }
         let idx = |i: usize| k[i..].parse::<usize>().unwrap();
         let adjust = |v: u32, max: i32| (v as i32 + z).clamp(0, max) as u32;
-        let shortcut = |v: u8| step(v as usize, z, 27) as u8;
+        if matches!(k, "toggle" | "run" | "all" | "stop" | "summary") {
+            let slot = match k {
+                "all" => &mut d.toggle,
+                "stop" => &mut d.emergency,
+                "summary" => &mut d.summary,
+                "run" => &mut d.rules[self.rule].run,
+                _ => &mut d.rules[self.rule].toggle,
+            };
+            let Some(s) = input else {
+                self.open(h, k, &key(*slot));
+                return "Unsaved • Ctrl+Alt+K, Alt+F5 or None • Enter to save".into();
+            };
+            let Some(v) = shortcut_code(&s) else {
+                return "Invalid shortcut • use Ctrl, Shift, Alt or Win with A–Z, 0–9 or F1–F11"
+                    .into();
+            };
+            *slot = v;
+            d.keys_dirty = true;
+            return "Saved".into();
+        }
+        macro_rules! pick {
+            ($list:expr) => {{
+                let Some(i) = choose(h, $list) else {
+                    return String::new();
+                };
+                i
+            }};
+        }
+
         let confirm = |s: &str| {
             MessageBoxW(
                 h,
@@ -364,7 +478,9 @@ impl Editor {
             }
         };
         match k {
-            "cat" => self.cat = step(self.cat, z, CATS.len()),
+            _ if k.starts_with("tab")=>self.tab=idx(3),"notices"=>d.notices=!d.notices,"nf"=>d.notify_full=!d.notify_full,"seconds"=>d.seconds=adjust(d.seconds,15).max(1),"dot"=>d.indicator=!d.indicator,
+ _ if k.starts_with("rx")=>self.pulse=idx(2),_ if k.starts_with("pk")=>self.pack=idx(2),
+ "cat"=>self.cat=pick!(&CATS),
             "search" => edit!(self.search),
             "days" => d.retention = (d.retention + z as i64).clamp(1, 365),
             "limit" => d.capacity = (d.capacity as i32 + 50 * z).clamp(50, 5000) as usize,
@@ -410,7 +526,7 @@ impl Editor {
                 })
             }
             "pack" => self.pack = step(self.pack, z, d.packs.len()),
-            "event" => self.event = step(self.event, z, events.len()),
+            "event" => self.event=pick!(&events.iter().map(String::as_str).collect::<Vec<_>>()),
             "use" | "pname" | "author" | "description" | "heading" | "greeting" | "lines" | "allow" | "cool" | "preview" | "export" | "drop" => {
                 let mut p = d.packs[self.pack].clone();
                 let old = p.name.clone();
@@ -543,13 +659,11 @@ impl Editor {
             "master" => d.master(!d.master),
             "commands" => {
                 if d.commands || confirm("Allow local commands? Arguments are stored in plain text.") {
-                    d.commands = !d.commands
+                    d.commands = !d.commands;d.log("Action",if d.commands{"Commands enabled"}else{"Commands disabled"})
                 }
             }
-            "all" => d.toggle = shortcut(d.toggle),
-            "stop" => d.emergency = shortcut(d.emergency),
             "new" => {
-                self.rule = d.rules.len();
+                self.tab=0;self.rule = d.rules.len();
                 self.action = 0;
                 let id = d.rules.iter().map(|r| r.id).max().unwrap_or(0) + 1;
                 d.rules.push(Rule {
@@ -582,14 +696,12 @@ impl Editor {
                 if let Some(r) = d.rules.get_mut(self.rule) {
                     match k {
                         "action" => {
-                            self.action = step(self.action, z, r.actions.len());
+                            self.action=pick!(&r.actions.iter().map(|a|a.op.as_str()).collect::<Vec<_>>());
                             return note;
                         }
-                        "toggle" => r.toggle = shortcut(r.toggle),
-                        "run" => r.run = shortcut(r.run),
                         "rname" => edit!(r.name),
-                        "trigger" => r.trigger = cycle(&r.trigger, z, &TRIG),
-                        "condition" => r.condition = cycle(&r.condition, z, &CONDITIONS),
+                        "trigger" => r.trigger = TRIG[pick!(&TRIG)].into(),
+                        "condition" => r.condition = CONDITIONS[pick!(&CONDITIONS)].into(),
                         "stable" => r.stable = adjust(r.stable, 3600),
                         "delay" => r.delay = adjust(r.delay, 3600),
                         "wait" => r.cooldown = adjust(r.cooldown, 86400),
@@ -606,16 +718,16 @@ impl Editor {
                             if let Some(a) = r.actions.get_mut(self.action) {
                                 match k {
                                     "op" => {
-                                        a.op = cycle(&a.op, z, &ACTIONS);
+                                        let op=ACTIONS[pick!(&ACTIONS)];if a.op==op{return note}a.op=op.into();
                                         a.args.clear();
                                         a.value = match a.op.as_str() {
                                             "Projection" => MODES[1],
-                                            "Profile" => PROFILES[0],
+                                            "Profile" => "Active",
                                             _ => "",
                                         }
                                         .into()
                                     }
-                                    "mode" => a.value = cycle(&a.value, z, if a.op == "Projection" { &MODES } else { &PROFILES }),
+                                    "mode" => a.value = {let list:&[&str]=if a.op=="Projection"{&MODES}else{&["Active","Silent"]};list[pick!(list)].into()},
                                     "value" => edit!(a.value),
                                     "args" => edit!(a.args),
                                     _ => {}

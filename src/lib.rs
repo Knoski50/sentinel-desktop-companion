@@ -1,7 +1,7 @@
 pub mod companion;
 pub mod dialogue;
 pub mod skin;
-pub const PROFILES: [&str; 4] = ["Full Awareness", "Balanced", "Eco", "Silent"];
+pub const PROFILES: [&str; 4] = ["Active", "Balanced (legacy)", "Eco (legacy)", "Silent"];
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]

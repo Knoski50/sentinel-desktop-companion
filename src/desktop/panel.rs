@@ -217,6 +217,7 @@ impl Canvas {
                 CARD
             },
         );
+        let select = matches!(id, "opt11" | "opt18" | "full" | "key");
         let toggle = matches!(v, "On" | "Off");
         let space = if toggle {
             70
@@ -237,6 +238,17 @@ impl Canvas {
                 if on { RED } else { 0x494b55 },
             );
             self.rect(x + w - if on { 35 } else { 53 }, *y + 15, 14, 14, 7, WHITE)
+        } else if select {
+            self.text(
+                &format!("{v}   ›"),
+                x + w - space,
+                *y + 10,
+                space - 16,
+                14,
+                WHITE,
+                true,
+                DT_RIGHT,
+            )
         } else if !id.is_empty() {
             self.text("−", x + w - space, *y + 6, 28, 19, DIM, false, DT_CENTER);
             self.text(
@@ -549,7 +561,7 @@ impl Panel {
         mon: &monitor::Monitor,
         d: &companion::Data,
     ) {
-        let preview = matches!(self.page, 0 | 1) && self.scroll < 170;
+        let preview = !self.editor.detail && matches!(self.page, 0 | 1) && self.scroll < 170;
         if !dirty && (self.scroll > 0 || !preview || m.interval == 0 || clock < self.next) {
             return;
         }
@@ -630,7 +642,7 @@ impl Panel {
         if dirty {
             b.hits.clear();
             b.rect(0, 0, w + 2, h + 2, 0, BG);
-            if page == 0 || page == 1 {
+            if page == 0 || page == 1 && !self.editor.detail {
                 hero(b);
             }
         }
@@ -687,26 +699,24 @@ impl Panel {
                 }};
             }
             let cols = if width >= 590 { 4 } else { 2 };
-            if page <= 1 {
+            if page <= 1 && !self.editor.detail {
                 y += 154;
             }
             if page == 0 {
                 sec!("Performance profile");
                 let cw = (width + 8) / cols;
-                for (i, n) in PROFILES.iter().enumerate() {
+                for (j, i) in [0usize, 3].into_iter().enumerate() {
+                    let n = PROFILES[i];
+                    let cw = (width + 8) / 2;
                     b.button(
-                        (
-                            x + i as i32 % cols * cw,
-                            y + i as i32 / cols * 46,
-                            cw - 8,
-                            40,
-                        ),
+                        (x + j as i32 * cw, y, cw - 8, 40),
                         &format!("p{i}"),
                         n,
                         c.profile as usize == i,
                     )
                 }
-                y += 46 * 4 / cols;
+                y += 46;
+                row!("", "Automation", d.status());
                 sec!("System readings");
                 for (i, n) in ["CPU load", "Memory", "GPU engine", "Battery"]
                     .iter()
@@ -759,7 +769,7 @@ impl Panel {
                 );
                 y += 23;
             }
-            if page == 1 || page == 3 {
+            if (page == 1 || page == 3) && !self.editor.detail {
                 let emblem = page == 1;
                 if !emblem {
                     let s = style;
@@ -980,6 +990,9 @@ impl Panel {
                 .iter()
                 .enumerate()
                 {
+                    if i == 1 || i == 2 {
+                        continue;
+                    }
                     let on = c.profile as usize == i;
                     b.tile((x, y, width, 86), &format!("p{i}"), on);
                     b.text(
@@ -1065,7 +1078,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.1");
+                row!("", "Installed version", "0.3.2");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1129,7 +1142,9 @@ impl Panel {
                 row!("", "Rendering", "Native GDI");
                 row!("", "Project", "Knoski50 / Sentinel");
             }
-            self.editor.draw(b, d, page, x, &mut y, width, &self.events);
+            if !matches!(page, 1 | 3) || self.editor.detail {
+                self.editor.draw(b, d, page, x, &mut y, width, &self.events);
+            }
             self.max = (y + self.scroll - h + 44).max(0);
             if self.scroll > self.max {
                 self.scroll = self.max;
@@ -1146,6 +1161,20 @@ impl Panel {
             }
             b.text("SENTINEL", 54, 20, side - 62, 21, WHITE, true, 0);
             b.text(PAGES[page], x, 17, width - 38, 25, WHITE, true, 0);
+            if matches!(page, 1 | 3) {
+                b.button(
+                    (w - 243, 17, 180, 36),
+                    "detail",
+                    if self.editor.detail {
+                        "Back to preferences"
+                    } else if page == 1 {
+                        "Event reactions"
+                    } else {
+                        "Custom personalities"
+                    },
+                    self.editor.detail,
+                )
+            }
             b.text("×", w - 53, 14, 38, 26, DIM, false, DT_CENTER);
             let gap = ((h - 178) / 11).clamp(28, 43);
             for (i, n) in PAGES.iter().enumerate() {
@@ -1203,8 +1232,10 @@ impl Panel {
             b.rect(22, h - 21, 8, 8, 4, 0x66d7a6);
             b.text(state(m), 38, h - 29, side - 42, 13, DIM, false, 0);
             b.text(
-                if self.note.is_empty() {
-                    "Sentinel   /   0.3.1"
+                if d.save_error {
+                    "Error • Could not save companion settings"
+                } else if self.note.is_empty() {
+                    "Saved   /   Sentinel 0.3.2"
                 } else {
                     &self.note
                 },
@@ -1296,7 +1327,10 @@ impl Panel {
             }
             WM_LBUTTONDOWN => {
                 self.note.clear();
-                if y < 72 {
+                if y < 72 && id == "detail" {
+                    self.editor.detail = !self.editor.detail;
+                    self.scroll = 0;
+                } else if y < 72 {
                     if x > w - 55 {
                         return true;
                     }
@@ -1318,16 +1352,20 @@ impl Panel {
                             d.changed = true;
                         }
                         "opt18" => {
-                            d.active.clear();
-                            d.changed = true;
-                            c.awareness.adjust(18, delta)
+                            if let Some(i) =
+                                extra::choose(self.h, &["Gamer", "Sarcastic", "Professional"])
+                            {
+                                d.active.clear();
+                                d.changed = true;
+                                c.awareness.0.insert("Personality".into(), i as i32);
+                            }
                         }
                         "visible" => c.visible = !c.visible,
                         "animate" => c.animate = !c.animate,
                         "pass" => c.pass = !c.pass,
                         "top" => c.top = !c.top,
                         "auto" => c.manual_updates = !c.manual_updates,
-                        "cycle" => c.profile = (c.profile + 1) % 4,
+                        "cycle" => c.profile = if c.profile == 3 { 0 } else { 3 },
                         "test" => self.test = true,
                         "check" => self.action = 1,
                         "install" => self.action = 2,
@@ -1338,8 +1376,31 @@ impl Panel {
                                 self.note = "Startup change failed".into()
                             }
                         }
-                        "key" => c.shortcut = (c.shortcut as i32 + delta).rem_euclid(27) as u8,
-                        "full" => c.fullscreen = (c.fullscreen as i32 + delta).rem_euclid(3) as u8,
+                        "key" => {
+                            let mut keys = vec!["None".to_string()];
+                            keys.extend(('A'..='Z').map(|c| format!("Ctrl+Alt+{c}")));
+                            if let Some(i) = extra::choose(
+                                self.h,
+                                &keys.iter().map(String::as_str).collect::<Vec<_>>(),
+                            ) {
+                                c.shortcut = i as u8
+                            }
+                        }
+                        "full" => {
+                            if let Some(i) =
+                                extra::choose(self.h, &["Animated", "Static", "Hidden"])
+                            {
+                                c.fullscreen = i as u8
+                            }
+                        }
+                        "opt11" => {
+                            if let Some(i) = extra::choose(
+                                self.h,
+                                &["Above left", "Above right", "Below left", "Below right"],
+                            ) {
+                                c.awareness.0.insert("Position".into(), i as i32);
+                            }
+                        }
                         "width" => c.width += delta * 5,
                         "brightness" => c.brightness += delta * 5,
                         "glow" => c.glow += delta * 5,
@@ -1402,6 +1463,7 @@ impl Panel {
                             }
                         }
                         _ if key.starts_with("nav") => {
+                            self.editor.detail = false;
                             self.page = num(3);
                             self.hover.clear();
                             self.scroll = 0
@@ -1485,5 +1547,80 @@ impl Drop for Panel {
             KillTimer(self.h, 77);
             DestroyWindow(self.h);
         }
+    }
+}
+
+// Independent click-through feedback. Windows retains the submitted DIB.
+pub(super) struct Badge {
+    h: HWND,
+    pub pos: (i32, i32),
+}
+impl Drop for Badge {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyWindow(self.h);
+        }
+    }
+}
+impl Badge {
+    pub unsafe fn new(msg: &str, status: &str, x: i32, y: i32, dot: bool) -> Self {
+        let h = window("Sentinel status");
+        SetWindowLongW(h, GWL_EXSTYLE, (BASE | WS_EX_TRANSPARENT) as _);
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of_val(&mi) as _;
+        GetMonitorInfoW(
+            MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
+            &mut mi,
+        );
+        let r = mi.rcWork;
+        SetWindowPos(h, HWND_TOPMOST, x, y, 1, 1, SWP_NOACTIVATE);
+        let scale = GetDpiForWindow(h).clamp(96, 384) as i32;
+        let lines: Vec<_> = msg.rsplit("  /  ").take(3).collect();
+        let (w, t) = if dot {
+            (14, 14)
+        } else {
+            (369, 14 + 24 * lines.len() as i32)
+        };
+        let (pw, ph) = (w * scale / 96, t * scale / 96);
+        let mut b = Canvas {
+            buf: Surface::new(pw, ph),
+            d: scale,
+            fonts: HashMap::new(),
+            hits: vec![],
+            mouse: (-1, -1),
+            fade: 0,
+        };
+        b.buf.bytes().fill(0);
+        b.rect(0, 0, w, t, 7, CARD);
+        let color = match status {
+            "Failed" => RED,
+            "Armed" => 0x53dfa0,
+            "Executing" => 0x66c4ff,
+            "Disabled" => DIM,
+            _ => 0xffba57,
+        };
+        if dot {
+            b.rect(2, 2, 10, 10, 5, color)
+        } else {
+            b.rect(4, 7, 3, t - 14, 1, color);
+            for (i, v) in lines.iter().rev().enumerate() {
+                b.text(v, 15, 7 + 24 * i as i32, w - 22, 14, WHITE, true, 0)
+            }
+        }
+        GdiFlush();
+        for px in b.buf.bytes().chunks_exact_mut(4) {
+            if px[..3] != [0, 0, 0] {
+                px[3] = 255
+            }
+        }
+        b.buf.present(
+            h,
+            (x - if dot { 0 } else { pw / 3 })
+                .max(r.left)
+                .min((r.right - pw).max(r.left)),
+            (y - ph - 4).max(r.top).min((r.bottom - ph).max(r.top)),
+        );
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        Self { h, pos: (x, y) }
     }
 }

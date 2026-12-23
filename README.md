@@ -1,4 +1,4 @@
-# Sentinel 0.3.1 • Companion and automation
+# Sentinel 0.3.2 • Controls and automation feedback
 
 A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional public updates use WinHTTP without credentials. PowerShell handles the verified local installation. Read [setup and recovery](docs/release.md).
 
@@ -14,6 +14,8 @@ Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](s
 
 ## Companion features
 
+[Read the complete 0.3.2 guide](docs/Sentinel-Guide.pdf) or [download the editable Word version](docs/Sentinel-Guide.docx).
+
 Open [History](docs/ui/history-wine.png), [Reminders](docs/ui/reminders-wine.png) or [Automation](docs/ui/automation-wine.png) directly from the sidebar. These screenshots are Wine captures. See [the companion guide](docs/companion.md) for scheduling, reaction colors, local packs, hotkeys and display safety. History persistence, automation and command execution start disabled. The AC templates require explicit opt-in and physical testing.
 
 ## Skins and interface
@@ -26,12 +28,10 @@ Click the profile at the bottom of the sidebar to cycle, choose directly on Perf
 
 | Profile | Logo cap | Monitoring |
 | --- | --- | --- |
-| Full Awareness | 24 fps | All enabled sources, occasional standby chatter linked to idle |
-| Balanced | 12 fps | 30 s samples, 60 s temperatures, 5 s AC and native notifications |
-| Eco | 6 fps | Network, AC and battery plus protection checks |
+| Active | 24 fps | All enabled sources, occasional standby chatter linked to idle |
 | Silent | static | Foreground safety, controls and explicitly enabled automation |
 
-Profiles override preferences in memory. No Windows power plan or ASUS setting is changed. Fullscreen and RAM limits can reduce activity further. See the [baseline](docs/baseline.md), [final audit](docs/audit.md) and [changelog](CHANGELOG.md).
+Legacy Balanced and Eco configurations and automation targets continue to run. Active is the former Full Awareness. Profiles override preferences in memory. No Windows power plan or ASUS setting is changed. Fullscreen and RAM limits can reduce activity further. See the [baseline](docs/baseline.md), [final audit](docs/audit.md) and [changelog](CHANGELOG.md).
 
 ## System awareness
 

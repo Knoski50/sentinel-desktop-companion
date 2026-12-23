@@ -4,7 +4,7 @@ Run Sentinel-Setup-x64.exe for the current user. NSIS writes the x64 binary to %
 
 ## Repository access
 
-The origin is https://github.com/Knoski50/sentinel-desktop-companion. Public releases are readable without credentials. The 0.3.1 client does not use Credential Manager. You can remove obsolete Sentinel.GitHub credentials and revoke old tokens.
+The origin is https://github.com/Knoski50/sentinel-desktop-companion. Public releases are readable without credentials. The 0.3.2 client does not use Credential Manager. You can remove obsolete Sentinel.GitHub credentials and revoke old tokens.
 
 The Updates page uses /repos/Knoski50/sentinel-desktop-companion/releases/latest. All requests are anonymous. GitHub may return 404 for a private repository or when there is no published stable release. Disable daily checks for fully offline operation. A daily attempt is enabled by default, persisted across restarts. Manual checks bypass the schedule. Hidden, fullscreen, memory saver and Silent block both operations. An in-progress request can be cancelled when the mode changes. Only canonical stable vMAJOR.MINOR.PATCH releases with expected assets qualify. A tag alone is insufficient. The panel shows a short excerpt of notes. Read the complete release on GitHub.
 

@@ -1,3 +1,11 @@
+# 0.3.2 dependency audit
+
+The lockfile changes only Sentinel’s version. The sorted DLL import lists from objdump on the 0.3.1 and 0.3.2 Windows GNU release binaries match. These lists establish static dependencies only. A native runtime module trace remains outstanding.
+
+The new controls use existing Win32 menus, EDIT fields, GDI and RegisterHotKey. No new worker, service, keyboard hook, network destination or polling timer was added. Feedback uses a separate nonactivating, click-through layered window so showing a status does not displace speech. The app releases the draw surface and font cache after submitting pixels. The existing message loop drops the window on expiry, hiding or suppression. An optional second marker persists while enabled and visible. Windows composition and tray costs are external.
+
+The status summary checks local rule state. Large rule sets can add work. Supervised commands report the direct process exit code where available. Independent applications and process descendants retain their earlier lifecycle. Keep sensitive data out of arguments and configuration.
+
 # 0.3.1 dependency and activity changes
 
 Comparison of GNU x64 PE imports with the 0.3.0 binary using objdump showed one new unique library, winhttp.dll. Kernel32 also occurs under different casing. ZIP with deflate, chrono and SHA-256 link into the executable. No new installer prerequisite, WMI polling, service, keyboard hook or persistent worker. Windows runtime module and service traces remain outstanding.

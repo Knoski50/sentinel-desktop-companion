@@ -1,3 +1,18 @@
+# 0.3.2 performance report
+
+The user observed about 5 MB at idle and 8 MB with settings open on the previous native Windows build. CPU and GPU showed no noticeable activity in Task Manager. These snapshots do not measure sustained usage or establish 0.3.2 results. The user also confirmed working updates, AC projection and commands on that system.
+
+| GNU Windows build under Wine | CPU % of two-CPU quota | Mean Linux RSS MiB |
+|---|---:|---:|
+| 0.3.1 Full Awareness | 0.92 | 24.40 |
+| 0.3.2 Active | 0.67 | 24.39 |
+| 0.3.1 Silent | 0.00 | 23.18 |
+| 0.3.2 Silent | 0.00 | 23.08 |
+
+One fresh process per case on Linux, Xvfb 1600 × 1000, default emblem, settings closed, manual updates, no enabled rules. Two-second warmup followed by twelve half-second /proc samples. CPU time divided by elapsed time and two CPUs. Zero means no observed CPU ticks during the short interval. These samples cannot establish a speedup. Windows working sets, GPU, settings-open costs and gaming frame times need native retesting.
+
+Separate Wine smoke runs exercised all four editors, the status overlay and history. With visual notifications disabled a reminder scheduled three actions. Disabling the delayed rule logged cancellation. Two benign commands produced separate launch and exit events with codes 0 and 1. No external monitor changes were attempted.
+
 # 0.3.1 compatibility measurements
 
 Windows x64 GNU release candidates on Linux with Wine and Xvfb at 1600 × 1000, 96 DPI. Same two-CPU quota, manual updates and default 120 px Crimson. Each fresh process warmed up for two seconds, with 1.2 extra seconds for scheduled cases. Eight half-second Linux /proc samples per run. CPU is process CPU time divided by elapsed time and two CPUs. RSS is mean Linux resident memory. [Raw output](wine-031.txt).

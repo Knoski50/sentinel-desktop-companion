@@ -52,3 +52,12 @@ Each label describes a manually prepared scenario. The script waits five seconds
 - [ ] First use harmless Show actions. Enable both AC templates and master. Unplug for two seconds and reverse. Confirm cancellation. Then hold each state beyond three seconds and check one action per stable transition. Repeat in Silent with Monitoring off. Disable master and each individual switch during waits. Re-enable and check for replay.
 - [ ] Confirm unavailable sensor suspension, hotkey conflicts and emergency stop. Test benign launches, disabled command rejection, timeout, overlap prevention and clean exit. Inspect history for argument leakage.
 - [ ] Compare desktop, idle rules, pending action, reminder, pulse, open settings and Silent with AC rules using the process sampler and native GPU counters.
+
+## 0.3.2 refinement checks
+
+- [ ] Upgrade an installation with legacy profiles, custom packs, a reminder and an AC rule. Check Active and Silent, old profile actions, fullscreen and RAM protection.
+- [ ] Try the four editors at minimum and default window sizes at 100%, 125%, 150% and 200% scaling. Confirm Enter commits and Esc cancels.
+- [ ] Assign a summary key, duplicate it, check the conflict and clear one binding. Check legacy Ctrl+Shift bindings after restart.
+- [ ] Toggle master and rule from the tray, settings and registered shortcuts. Verify tooltip, indicator, waiting state and cancellation history. Check disabled notices and fullscreen behavior separately.
+- [ ] Run benign commands with exit 0 and exit 1. Check status and redaction. Repeatedly dismiss notices and check handles. Verify no idle animation in Silent.
+- [ ] Check the public upgrade from 0.3.1, including download and relaunch. Repeat physical AC tests in Silent.

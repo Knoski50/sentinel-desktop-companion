@@ -1,15 +1,12 @@
-# Sentinel 0.3.1
+# Sentinel 0.3.2
 
-Download **Sentinel-Setup-x64.exe** for per-user installation or extract **Sentinel-Portable-x64.zip** to a writable folder. These unsigned builds target Windows 10 and 11 x64. Existing settings and skins stay under %LOCALAPPDATA%\\Sentinel.
+Active and Silent are now the primary profiles. Older Full Awareness, Balanced and Eco settings and automation targets remain compatible.
 
-- Public update discovery and downloads use WinHTTP, with cancellation, size checks and SHA-256 verification. No GitHub credentials are needed.
-- History adds search, categories, retention and JSON export. Disk persistence is opt-in.
-- Appearance adds configurable reaction pulses. Dialogue adds custom personalities, responses and ZIP imports.
-- Reminders support local dates, weekdays, intervals, snooze and fullscreen permission.
-- Automation adds per-rule switches, delays, conditions, hotkeys and action history. Automation, both display templates and local commands are off initially.
+- Select rules, reminders, personalities and emblem reactions on the left and edit their properties on the right. Automation groups its controls into Trigger, Actions and Shortcuts.
+- Check automation status from the tray tooltip, menu, Overview or individual rule cards. Settings → Automation feedback controls temporary notifications, duration, fullscreen permission and the optional status marker.
+- Commands report launch and completion separately. History keeps action results and cancellations when notifications are disabled. Command arguments stay out of feedback.
+- Assign modifier combinations with letters, digits or F1–F11. Try Ctrl+Alt+7 for Status summary. Existing Ctrl+Shift bindings remain valid.
 
-## Before enabling projection
+Download the unsigned per-user setup or extract the portable ZIP into a writable folder. Existing user data stays in %LOCALAPPDATA%\\Sentinel. Back it up before upgrading. Use the [guide](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.3.2/docs/Sentinel-Guide.pdf) for settings and all 222 built-in lines.
 
-Review both rules and test on your own laptop with a working internal screen. A three-second stable AC loss requests Duplicate. Restoration requests Second screen only. Support depends on the Windows display driver and attached outputs. Physical power transitions and topology recovery have not been verified on an external monitor. Keep Win+P available.
-
-See [the companion guide](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.3.1/docs/companion.md) and [testing limits](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.3.1/docs/performance.md).
+Windows can reserve shortcuts and exclusive games can obscure overlays. Confirm display switching on your hardware before relying on it. Release testing includes automated builds and Wine compatibility checks. Laptop measurements and field reports refer to the earlier build.

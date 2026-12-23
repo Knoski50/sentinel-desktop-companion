@@ -352,6 +352,11 @@ pub unsafe fn run() {
     let mut simulation: Option<String> = None;
     let mut heartbeat = 500;
     let mut tick = 0;
+    let mut notice: Option<panel::Badge> = None;
+    let mut dot: Option<panel::Badge> = None;
+    let mut last_status = "";
+    let mut until = 0;
+
     let mut clock = 0u64;
     let mut prev = GetTickCount64();
     let mut chat = prev + 1800000;
@@ -629,6 +634,37 @@ pub unsafe fn run() {
             }
         }
         let (x, y) = c.pos.unwrap();
+        let status = extra.status();
+        let changed_status = status != last_status;
+        if changed_status {
+            last_status = status;
+            dirty = true;
+            let tip = wide(&format!("Sentinel • Automation {status}"));
+            tray.szTip.fill(0);
+            tray.szTip[..tip.len()].copy_from_slice(&tip);
+            Shell_NotifyIconW(NIM_MODIFY, &tray);
+        }
+        let msg = take(&mut extra.notice);
+        if notice.is_some()
+            && (mode.hidden || !extra.notices || mode.full && !extra.notify_full || now >= until)
+        {
+            notice = None
+        }
+        if !msg.is_empty() {
+            dirty = true;
+            if !mode.hidden && extra.notices && (!mode.full || extra.notify_full) {
+                notice = Some(panel::Badge::new(&msg, status, x, y, false));
+                until = now + extra.seconds.clamp(1, 15) as u64 * 1000;
+            }
+        }
+        if !extra.indicator || mode.hidden {
+            dot = None
+        } else if changed_status
+            || dot.is_none()
+            || dirty && dot.as_ref().is_some_and(|v| v.pos != (x, y))
+        {
+            dot = Some(panel::Badge::new("", status, x, y, true))
+        }
         if dirty {
             if width != c.width || logo.skin.id != c.emblem {
                 width = c.width;
@@ -832,7 +868,7 @@ pub unsafe fn run() {
             continue;
         }
         if m.message == WM_HOTKEY && m.wParam == 22 {
-            c.profile = (c.profile + 1) % 4;
+            c.profile = if c.profile == 3 { 0 } else { 3 };
             save(&c);
             continue;
         }
@@ -949,10 +985,11 @@ pub unsafe fn run() {
                         menu,
                         if extra.master { MF_CHECKED } else { 0 },
                         6,
-                        w!("Automation"),
+                        wide(&format!("Automation  •  {}", extra.status())).as_ptr(),
                     );
                     AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                    for (i, label) in PROFILES.iter().enumerate() {
+                    for i in [0usize, 3] {
+                        let label = PROFILES[i];
                         AppendMenuW(
                             menu,
                             if i == profile as usize { MF_CHECKED } else { 0 },

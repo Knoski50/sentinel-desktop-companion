@@ -251,10 +251,11 @@ pub struct Rule {
     pub cooldown: u32,
     pub threshold: i32,
     pub actions: Vec<Action>,
-    pub toggle: u8,
-    pub run: u8,
+    pub toggle: u16,
+    pub run: u16,
     pub last: i64,
     pub result: String,
+    pub failed: bool,
     #[serde(skip)]
     pub due: u64,
     #[serde(skip)]
@@ -326,8 +327,19 @@ pub struct Pulse {
 pub struct Data {
     pub master: bool,
     pub commands: bool,
-    pub toggle: u8,
-    pub emergency: u8,
+    pub summary: u16,
+    pub notices: bool,
+    pub seconds: u32,
+    pub notify_full: bool,
+    pub indicator: bool,
+    #[serde(skip)]
+    pub notice: String,
+    #[serde(skip)]
+    pub running: Vec<u64>,
+    #[serde(skip)]
+    pub save_error: bool,
+    pub toggle: u16,
+    pub emergency: u16,
     pub rules: Vec<Rule>,
     pub reminders: Vec<Reminder>,
     pub packs: Vec<Pack>,
@@ -366,6 +378,14 @@ impl Default for Data {
         Self {
             master: false,
             commands: false,
+            summary: 0,
+            notices: true,
+            seconds: 3,
+            notify_full: false,
+            indicator: false,
+            notice: String::new(),
+            running: vec![],
+            save_error: false,
             toggle: 0,
             emergency: 0,
             rules: vec![
@@ -446,14 +466,20 @@ impl Data {
         }
         d
     }
-    pub fn save(&self) {
-        write("companion.json", self);
+    pub fn save(&mut self) {
+        self.save_error = !write("companion.json", self);
     }
     pub fn prune(&mut self, t: i64) {
         self.history.retain(|e| e.0 >= t - self.retention * 86400);
         self.history.truncate(self.capacity)
     }
     pub fn log(&mut self, cat: &str, text: &str) {
+        if matches!(cat, "Action" | "Failure") {
+            if !self.notice.is_empty() {
+                self.notice.push_str("  /  ")
+            }
+            self.notice.push_str(text);
+        }
         let t = now();
         self.history
             .insert(0, Entry(t, cat.into(), text.chars().take(320).collect()));
@@ -472,6 +498,14 @@ impl Data {
     }
     pub fn master(&mut self, on: bool) {
         self.master = on;
+        self.log(
+            "Action",
+            if on {
+                "Automation enabled"
+            } else {
+                "Automation disabled"
+            },
+        );
         self.pending_test = None;
         for r in &mut self.rules {
             r.due = 0;
@@ -482,8 +516,14 @@ impl Data {
     pub fn toggle_rule(&mut self, i: usize) {
         let r = &mut self.rules[i];
         r.enabled = !r.enabled;
+        let msg = format!(
+            "Rule {} • {}",
+            r.id,
+            if r.enabled { "Enabled" } else { "Disabled" }
+        );
         r.due = 0;
         r.high = None;
+        self.log("Action", &msg);
         self.pending_test = None;
         self.changed = true
     }
@@ -760,4 +800,158 @@ mod tests {
         assert!(check(b"abc", sum, name));
         assert!(!check(b"bad", sum, name));
     }
+}
+
+// Legacy values 1..26 are Ctrl+Shift+A..Z. New bindings store MOD_* above the VK.
+pub fn binding(k: u16) -> (u32, u32) {
+    if (1..=26).contains(&k) {
+        (6, 64 + k as u32)
+    } else {
+        ((k >> 8) as u32, (k & 255) as u32)
+    }
+}
+pub fn shortcut_name(k: u16) -> String {
+    if k == 0 {
+        return "None".into();
+    }
+    let (m, v) = binding(k);
+    let mut s = String::new();
+    for (mask, name) in [(2, "Ctrl+"), (1, "Alt+"), (4, "Shift+"), (8, "Win+")] {
+        if m & mask != 0 {
+            s.push_str(name)
+        }
+    }
+    s + &match v {
+        112..=122 => format!("F{}", v - 111),
+        48..=57 | 65..=90 => (v as u8 as char).to_string(),
+        _ => "?".into(),
+    }
+}
+pub fn shortcut_code(s: &str) -> Option<u16> {
+    let t = s.trim().to_ascii_uppercase();
+    if t == "NONE" || t.is_empty() {
+        return Some(0);
+    }
+    let mut parts = t.split('+').map(str::trim);
+    let k = parts.next_back()?;
+    let mut m = 0;
+    for p in parts {
+        m |= match p {
+            "CTRL" => 2,
+            "ALT" => 1,
+            "SHIFT" => 4,
+            "WIN" => 8,
+            _ => return None,
+        }
+    }
+    let v = match k.as_bytes() {
+        [v @ (b'A'..=b'Z' | b'0'..=b'9')] => *v as u16,
+        _ => {
+            let n = k.strip_prefix('F')?.parse::<u16>().ok()?;
+            if !(1..=11).contains(&n) {
+                return None;
+            }
+            111 + n
+        }
+    };
+    if m == 0 && v < 112 {
+        return None;
+    }
+    Some(m << 8 | v)
+}
+impl Data {
+    pub fn state(&self, r: &Rule) -> &'static str {
+        if self.running.contains(&r.id) {
+            "Executing"
+        } else if !self.master || !r.enabled {
+            "Disabled"
+        } else if r.due != 0 {
+            "Waiting for stability"
+        } else if self.suspended.contains(&r.id) {
+            "Suspended"
+        } else if r.failed {
+            "Failed"
+        } else {
+            "Armed"
+        }
+    }
+    pub fn status(&self) -> &'static str {
+        if !self.running.is_empty() {
+            return "Executing";
+        }
+        if !self.master {
+            return "Disabled";
+        }
+        let mut suspended = false;
+        let mut failed = false;
+        for r in &self.rules {
+            match self.state(r) {
+                "Waiting for stability" => return "Waiting for stability",
+                "Suspended" => suspended = true,
+                "Failed" => failed = true,
+                _ => {}
+            }
+        }
+        if failed {
+            "Failed"
+        } else if suspended {
+            "Suspended"
+        } else {
+            "Armed"
+        }
+    }
+}
+#[test]
+fn compatibility32() {
+    let mut d:Data=serde_json::from_str(r#"{"toggle":1,"rules":[{"id":1,"enabled":true,"actions":[{"op":"Profile","value":"Eco"}]}]}"#).unwrap();
+    assert_eq!(shortcut_name(d.toggle), "Ctrl+Shift+A");
+    assert_eq!(binding(shortcut_code("Ctrl+Shift+A").unwrap()), binding(1));
+    for name in ["Alt+F3", "Win+Ctrl+7", "Shift+F11"] {
+        let n = shortcut_code(name).unwrap();
+        assert_eq!(shortcut_code(&shortcut_name(n)), Some(n))
+    }
+    assert!(shortcut_code("Q").is_none());
+    assert!(shortcut_code("F12").is_none());
+    assert_eq!(d.rules[0].actions[0].value, "Eco");
+    d.notices = false;
+    d.master(true);
+    assert_eq!(d.status(), "Armed");
+    d.rules[0].due = 10;
+    assert_eq!(d.status(), "Waiting for stability");
+    d.toggle_rule(0);
+    assert_eq!(d.history.len(), 2);
+    assert_eq!(d.rules[0].due, 0);
+}
+
+pub fn profile_target(name: &str) -> Option<u8> {
+    match name {
+        "Full Awareness" | "Active" => Some(0),
+        "Balanced" => Some(1),
+        "Eco" => Some(2),
+        "Silent" => Some(3),
+        _ => None,
+    }
+}
+#[test]
+fn legacy_targets_and_status() {
+    for (i, name) in ["Full Awareness", "Balanced", "Eco", "Silent"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(profile_target(name), Some(i as u8))
+    }
+    assert_eq!(profile_target("Active"), Some(0));
+    assert_eq!(profile_target("unknown"), None);
+    let mut d = Data::default();
+    d.master(true);
+    d.toggle_rule(0);
+    d.rules[0].failed = true;
+    assert_eq!(d.status(), "Failed");
+    d.suspended.push(1);
+    assert_eq!(d.status(), "Suspended");
+    d.running.push(1);
+    assert_eq!(d.status(), "Executing");
+    d.running.clear();
+    d.master(false);
+    assert_eq!(d.status(), "Disabled");
 }
