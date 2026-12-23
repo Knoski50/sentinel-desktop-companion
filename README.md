@@ -1,6 +1,6 @@
-# Sentinel 0.2.2 • System awareness and dialogue
+# Sentinel 0.3.0 • Customization and native settings
 
-A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional GitHub updates use Windows PowerShell and require access to the private repository. Read [setup and recovery](docs/release.md).
+A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional GitHub updates use Windows PowerShell with optional Credential Manager authentication for private releases. Read [setup and recovery](docs/release.md).
 
 ![Sentinel settings and desktop emblem under Wine](docs/preview.png)
 
@@ -8,13 +8,17 @@ A stationary notification-area companion for x64 Windows 10 and 11. The unsigned
 
 Download the repository ZIP, extract it, and run **dist/Sentinel.exe**. The embedded logo starts near the bottom right of the primary work area. Drag to reposition. Left-click the notification-area icon for settings. Right-click the icon or emblem for settings, visibility, click-through, return to primary display and exit. Windows may put the icon under hidden icons. Starting with `--settings` opens the panel on first launch. Only one instance runs per user session.
 
-The charcoal panel is created on demand. Drag its header, adjust sliders and switches, and close with ×. Preview width is capped to fit. The default white mark is 120 physical pixels wide plus transparent padding. A six-second pulse and a light sweep every third cycle affect only the glow. Speed is a percentage of the default rate.
+The charcoal panel is created on demand. Drag its header, adjust values with + and −, toggle switches, and close with ×. Preview width is capped to fit. The default white mark is 120 physical pixels wide plus transparent padding. A six-second pulse and a light sweep every third cycle affect only the glow. Speed is a percentage of the default rate.
 
 Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](settings.schema.json). Position is the top-left of the padded window in virtual desktop coordinates. Reset restores defaults while keeping position. The startup switch registers the quoted executable path under the current user's Windows Run key. Disable startup before moving or deleting the executable. Exit before manually editing settings.
 
+## Skins and interface
+
+Open Appearance to select an emblem and Dialogue to choose a bubble style and personality separately. Preview dialogue renders the real bubble. The skin gallery uses static thumbnails. To import, extract the included Jade and Midnight folders under `%LOCALAPPDATA%\Sentinel\Import` and select Import folders on either page. See the [skin guide](docs/skins.md) and [screenshots](docs/ui). The original Crimson mask remains embedded for offline operation.
+
 ## Profiles
 
-Click the profile below the sidebar status to cycle, choose directly on Performance or right-click the tray. Click the shortcut control to cycle Off and Ctrl+Alt+A through Z. Registration conflicts are indicated. Drag the lower right grip to resize. The mouse wheel scrolls when the canvas exceeds the viewport. Settings use an initial DPI-based scale and retain the original logical control layout. The profile and shortcut persist across restarts.
+Click the profile at the bottom of the sidebar to cycle, choose directly on Performance or right-click the tray. Click the shortcut control to cycle Off and Ctrl+Alt+A through Z. Registration conflicts are indicated. Drag the lower right grip to resize. The mouse wheel scrolls when the canvas exceeds the viewport. Settings draw at the window resolution using monitor DPI. The gallery switches between two and four columns. Settings position and size are saved locally. The profile and shortcut persist across restarts.
 
 | Profile | Logo cap | Monitoring |
 | --- | --- | --- |
@@ -29,7 +33,7 @@ Profiles override preferences in memory. No Windows power plan or ASUS setting i
 
 ![System awareness settings](docs/awareness.png)
 
-Open **System Awareness** to adjust thresholds and sampling, open the event checklist or inspect available sensors. Defaults are five seconds for utilization and ten seconds for temperatures. Three consecutive qualifying samples trigger CPU, GPU, RAM and thermal warnings. The fixed 80% RAM protection and 75% recovery boundary continue to work even if monitoring is disabled. The warning level is independent. With the default RAM warning at 78%, a rapid jump to 80% can enter silent mode without a message.
+Open **Monitoring** to choose categories, thresholds and sampling. Event speech switches live on Dialogue and sensor readings on Diagnostics. Defaults are five seconds for utilization and ten seconds for temperatures. Three consecutive qualifying samples trigger CPU, GPU, RAM and thermal warnings. The fixed 80% RAM protection and 75% recovery boundary continue to work even if monitoring is disabled. The warning level is independent. With the default RAM warning at 78%, a rapid jump to 80% can enter silent mode without a message.
 
 Open **Dialogue** to select Gamer, Sarcastic or Professional, adjust position, opacity, text, timing and suppression, or send a local test message. See the [dialogue guide](docs/dialogue.md) for presets, event names and customization. All settings from Phase 1 are retained. Existing files without an awareness object load with defaults. Turn off Monitoring to stop the new sensor queries or Dialogue to keep readings while muting speech.
 
@@ -39,7 +43,7 @@ The main monitor uses GlobalMemoryStatusEx, GetSystemTimes, PDH engine counters,
 
 ## Reliability and diagnostics
 
-Open System Awareness → Sensor status → Diagnostics for live timers, registration, AC source, Windows state, most recent event batch, selection or suppression reason and the last bubble successfully rendered. Sensor age is measured since the last valid reading. “Last” indicates a historical value with no current reading. Unavailable can also mean paused or warming up. A zero logo timer means static or hidden. The network verification note refers to the project owner's report on 0.2, not an automatic test on this machine.
+Open Diagnostics for live timers, registration, AC source, Windows state, most recent event batch, selection or suppression reason and the last bubble successfully rendered. Sensor age is measured since the last valid reading. “Last” indicates a historical value with no current reading. Unavailable can also mean paused or warming up. A zero logo timer means static or hidden.
 
 Simulate event offers all 24 manual previews. Each uses sample text and bypasses automatic filters except Silent, hidden and fullscreen restrictions. Simulations leave real event history untouched. Event log writes uptime milliseconds, keys and decisions locally to `%LOCALAPPDATA%\Sentinel\events.log`. At 64 KiB it starts over. No network names or rendered messages are logged. Long simultaneous decisions may be clipped in the panel. Enable logging before reproducing those cases.
 

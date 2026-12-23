@@ -1,24 +1,17 @@
-
 Microsoft Windows 10.0.19043
-     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-desktop 0.7774431492289745 23.34765625
-     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-balanced 0.38877387031215127 23.24609375
-     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-eco 0.22208748066194142 23.05859375
-     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-silent 0.0 21.953125
-     0xe00007 "Sentinel settings": ("sentinel.exe" "sentinel.exe")  767x602+256+99  +256+99
-     0xe00005 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-settings 6.266809634016161 32.046875
-     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
+desktop 0.8878398103648694 23.48828125
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
+balanced 0.7764208531059017 23.875
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
+eco 0.4438085783449052 23.33984375
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
+silent 0.0 22.51171875
+     0xe00007 "Sentinel settings": ("sentinel.exe" "sentinel.exe")  960x640+620+430  +620+430
+     0xe00005 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
+settings 3.497406819734454 29.1015625
+     0xe00004 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1950+1365  +1950+1365
 overlay visible 1 transparent 1
-fullscreen 0.4985831777349673 23.3203125
-     0xe00001 "Sentinel": ("sentinel.exe" "sentinel.exe")  1x1+1030+665  +1030+665
-hidden 0.0 21.640625
-Panel optimization rerun
-
-Microsoft Windows 10.0.19043
-     0xe00007 "Sentinel settings": ("sentinel.exe" "sentinel.exe")  767x602+256+99  +256+99
-     0xe00005 "Sentinel": ("sentinel.exe" "sentinel.exe")  185x92+1030+665  +1030+665
-settings 2.5543347700019465 32.125
+fullscreen 0.49922308850603125 23.75
+     0xe00001 "Sentinel": ("sentinel.exe" "sentinel.exe")  1x1+1950+1365  +1950+1365
+hidden 0.0 22.04296875

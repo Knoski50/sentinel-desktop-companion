@@ -2,7 +2,7 @@
 
 Record version, commit, OS build, laptop model, CPU and logical count, GPU and driver, display layout and scale, battery level, firmware profile, power plan and settings. Record actual state, event, decision, displayed text and pass, fail or unavailable for each row. Run as a standard user. Back up emblem.json with Sentinel closed. Restore preferences after testing.
 
-Open System Awareness → Sensor status → Diagnostics. Registration confirms a Windows subscription only. SIM previews exercise the database and bubble without changing cooldowns or hardware state. Enable Event log temporarily for rapid transitions. Inspect %LOCALAPPDATA%\Sentinel\events.log for uptime milliseconds, event and decision. Disable logging when finished. Wait out cooldowns between unrelated tests.
+Open Diagnostics. Registration confirms a Windows subscription only. SIM previews exercise the database and bubble without changing cooldowns or hardware state. Enable Event log temporarily for rapid transitions. Inspect %LOCALAPPDATA%\Sentinel\events.log for uptime milliseconds, event and decision. Disable logging when finished. Wait out cooldowns between unrelated tests.
 
 - [ ] Start once on battery and once on AC. Check the silent initial state against the Windows battery indicator. Unplug, wait ten seconds, reconnect, repeat during unrelated dialogue and within 45 seconds. Expect one unplug and one plug per stable cycle. Record notification versus poll promptly. Check a brief cable bounce and an always-powered desktop. Check that disabling each event, Monitoring or Dialogue prevents speech.
 - [ ] On battery, raise the low threshold above current charge if safe. Verify a falling crossing, recovery and AC cancellation. Compare percentages. Never deep-discharge to test.
@@ -35,3 +35,10 @@ Each label describes a manually prepared scenario. The script waits five seconds
 - [ ] Compare process tree, thread count, loaded modules, GDI objects, service starts and outbound requests in Process Explorer, Resource Monitor or Windows Performance Recorder. Repeat with a check, cancellation, normal close and approved installation. Confirm no Sentinel worker or PowerShell helper survives completion.
 - [ ] Switch via tray, sidebar and Ctrl+Alt shortcut. Check conflicts, mixed DPI resizing, scroll, restart, preferences and Silent restrictions. Verify independent charger and network directions, warning priority, duplicate filtering and expiry.
 - [ ] On a disposable Windows account run setup twice with Sentinel active, check graceful close and sign-in, uninstall with both retention choices and test both update paths. Exercise no credential, expired token, missing asset, corrupt hash, interrupted transfer, full disk, declined setup, previous-file restoration and mode transitions during requests.
+
+## 0.3.0 additions
+
+- [ ] Open all eight pages at 100, 125, 150 and 200 percent. Drag continuously between mixed-DPI monitors and resize to 710 × 516. Confirm reflow, scroll, movement and saved geometry on restart.
+- [ ] Compare Crimson with 0.2.2. Switch all four emblems and dialogue styles, then change personality. Check readability, animation, Silent behavior, click-through, foreground protection and recovery.
+- [ ] Import both sample folders. Try duplicate imports, malformed PNGs, oversized input and extra files. Remove a custom skin and confirm built-ins remain. Check fallback after deleting a selected package with Sentinel closed.
+- [ ] Repeat opening and closing the gallery. Compare GDI handle counts and working set after closing. Verify idle CPU and GPU on physical hardware. Verify public and private update paths against an authorized test release.

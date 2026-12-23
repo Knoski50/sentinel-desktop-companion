@@ -1,4 +1,23 @@
-# Sentinel 0.2.2 candidate measurements
+# 0.3.0 candidate performance
+
+Release x64 Windows GNU executable under Wine on Debian Linux, Xvfb 2200 × 1500 at 96 DPI, 120 px Crimson, two-CPU quota. Each fresh process warmed up for two seconds plus two extra for the borderless test. Nine one-second Linux /proc samples per scenario. Mean process RSS and CPU time divided by elapsed wall time and two CPUs. The settings case used Overview at 960 × 640. Other cases closed settings. No update download was measured. [Raw output](wine-measurements.txt).
+
+| Scenario | CPU % of quota | RSS MiB |
+| --- | ---: | ---: |
+| Full Awareness | 0.89 | 23.49 |
+| Balanced | 0.78 | 23.88 |
+| Eco | 0.44 | 23.34 |
+| Silent | 0.00 | 22.51 |
+| Full Awareness with settings | 3.50 | 29.10 |
+| Borderless fixture | 0.50 | 23.75 |
+| Hidden | 0.00 | 22.04 |
+
+Zero means no observed CPU tick. The 0.2.2 Wine run used a smaller display. Desktop and Balanced CPU were higher in this short run. Open settings used less RSS but more CPU. These observations do not demonstrate performance parity. Another process with custom Jade and Midnight selected fell from 30.0 to 25.1 MiB RSS two seconds after closing settings. Measurements exclude compositor, graphics driver, helper processes and other OS costs. The user's previous native snapshot around 9.5 MB and near-zero CPU/GPU is not a sustained benchmark. Native Windows CPU, GPU, memory, long-run leak behavior and gaming frame times remain unmeasured. Use [the verification checklist](windows-checklist.md).
+
+Twenty Rust tests passed on the host and in the Windows test binary under Wine. The Wine UI run opened every sidebar page directly at 960 × 640 and 1200 × 810. Separate starts at 120, 144 and 192 DPI produced 1200 × 800, 1440 × 960 and 1920 × 1280 buffers. Dragging to 710 × 516 changed the gallery to two columns. Both sample folders imported, a dialogue window appeared and both selections persisted through restart. The borderless test reported visible and click-through. These runs did not exercise a live monitor DPI transition.
+
+## Historical 0.2.2 results
+
 
 Same Wine protocol as the historical report below. The test prefix had no GitHub credential. Fresh processes used default settings except the scenario change. Full Awareness was used for the settings, borderless and hidden cases. The profile series preceded a settings-only redraw optimization and updater shutdown join. Settings were then remeasured with the packaged build.
 

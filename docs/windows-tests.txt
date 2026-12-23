@@ -1,22 +1,25 @@
 
-running 17 tests
-test dialogue::ac_tests::source_and_cooldowns ... ok
-test dialogue::diagnostics_tests::fullscreen_does_not_defer_events ... ok
-test dialogue::diagnostics_tests::simulated_previews_are_isolated ... ok
+running 20 tests
 test dialogue::ac_tests::bounce_and_suppression ... ok
-test dialogue::queue_and_display_clock ... ok
+test dialogue::ac_tests::source_and_cooldowns ... ok
+test dialogue::diagnostics_tests::simulated_previews_are_isolated ... ok
 test dialogue::regression::disabled_typing ... ok
+test dialogue::queue_and_display_clock ... ok
+test dialogue::diagnostics_tests::fullscreen_does_not_defer_events ... ok
 test dialogue::regression::no_repeat_or_stale ... ok
-test dialogue::regression::urgent_overrides_chatter ... ok
 test dialogue::tests::network ... ok
+test dialogue::regression::urgent_overrides_chatter ... ok
 test dialogue::tests::persistence ... ok
 test dialogue::tests::power ... ok
 test dialogue::tests::sensors ... ok
 test dialogue::tests::timing ... ok
 test profiles_and_migration ... ok
+test skin::tests::selection_roundtrip ... ok
 test stable_versions ... ok
 test tests::modes ... ok
 test tests::pixels ... ok
+test skin::tests::declarations_and_bounds ... ok
+test skin::tests::example_packages ... ok
 
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
