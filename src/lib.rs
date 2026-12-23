@@ -1,5 +1,6 @@
 pub mod companion;
 pub mod dialogue;
+pub mod season;
 pub mod skin;
 pub const PROFILES: [&str; 4] = ["Active", "Balanced (legacy)", "Eco (legacy)", "Silent"];
 use serde::{Deserialize, Serialize};

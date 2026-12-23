@@ -4,6 +4,10 @@ A stationary notification-area companion for x64 Windows 10 and 11. The unsigned
 
 ![Sentinel settings and desktop emblem under Wine](docs/preview.png)
 
+## Independent branding and seasonal effects
+
+Sentinel has its own [editable S icon](assets/Sentinel.svg). ASUS ROG artwork is an optional emblem skin. In this development build, choose Appearance → Seasonal Effects to preview snow, petals, glints or leaves and enable per-event triggers. See [controls and icon build requirements](docs/seasonal.md). These additions are newer than the tagged 0.3.2 release.
+
 ## Use
 
 Download the installer or portable archive from [GitHub Releases](https://github.com/Knoski50/sentinel-desktop-companion/releases/latest). For portable use, extract and run **Sentinel.exe**. The embedded logo starts near the bottom right of the primary work area. Drag to reposition. Left-click the notification-area icon for settings. Right-click the icon or emblem for settings, visibility, click-through, return to primary display and exit. Windows may put the icon under hidden icons. Starting with `--settings` opens the panel on first launch. Only one instance runs per user session.

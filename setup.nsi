@@ -3,6 +3,8 @@ RequestExecutionLevel user
 Name "Sentinel 0.3.2"
 OutFile "dist\Sentinel-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Sentinel"
+!define MUI_ICON "assets\Sentinel.ico"
+!define MUI_UNICON "assets\Sentinel.ico"
 !include MUI2.nsh
 !include LogicLib.nsh
 !insertmacro MUI_PAGE_WELCOME
@@ -51,12 +53,13 @@ fail:
 done:
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  WriteRegStr HKCU "${Key}" "DisplayName" "Sentinel"
+ WriteRegStr HKCU ${Key} "DisplayIcon" "$INSTDIR\Sentinel.exe,0"
  WriteRegStr HKCU "${Key}" "DisplayVersion" "0.3.2"
  WriteRegStr HKCU "${Key}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
- CreateShortcut "$SMPROGRAMS\Sentinel.lnk" "$INSTDIR\Sentinel.exe"
+ CreateShortcut "$SMPROGRAMS\Sentinel.lnk" "$INSTDIR\Sentinel.exe" "" "$INSTDIR\Sentinel.exe" 0
 SectionEnd
 Section /o "Desktop shortcut"
- CreateShortcut "$DESKTOP\Sentinel.lnk" "$INSTDIR\Sentinel.exe"
+ CreateShortcut "$DESKTOP\Sentinel.lnk" "$INSTDIR\Sentinel.exe" "" "$INSTDIR\Sentinel.exe" 0
 SectionEnd
 Section /o "Launch at sign-in"
  WriteRegStr HKCU "${RunKey}" "SentinelEmblem" '"$INSTDIR\Sentinel.exe"'

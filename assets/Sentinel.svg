@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<title>Sentinel — split crest</title>
+<defs>
+<linearGradient id="metal" x2=".25" y2="1">
+<stop stop-color="#fff"/><stop offset=".37" stop-color="#ccd5e2"/><stop offset=".52" stop-color="#8493a9"/><stop offset=".535" stop-color="#e7edf6"/><stop offset="1" stop-color="#acb8c9"/>
+</linearGradient>
+</defs>
+<path fill="url(#metal)" stroke="#273447" stroke-width="5" stroke-linejoin="round" d="M91 18H181L146 62H103L78 92L188 113L224 154L155 238H10L46 193H139L166 161L55 140L21 101Z"/>
+<path fill="#ff2449" stroke="#65152b" stroke-width="4" d="M199 18H246L210 62H164Z"/>
+<path fill="#fff" opacity=".55" d="M24 102L78 92L188 113L151 119Z"/>
+<path fill="#475469" opacity=".48" d="M166 161L221 154L154 235L139 193Z"/>
+</svg>

@@ -1,5 +1,48 @@
 use std::{env, fs, path::PathBuf};
+fn windows_icon() {
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
+        return;
+    }
+    for f in ["assets/Sentinel.ico", "assets/Sentinel.rc"] {
+        println!("cargo:rerun-if-changed={f}");
+    }
+    let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc";
+    let file = dir.join(if msvc { "Sentinel.res" } else { "Sentinel.o" });
+    let mut cmd = if msvc {
+        let path = env::var_os("ProgramFiles(x86)")
+            .map(PathBuf::from)
+            .and_then(|root| fs::read_dir(root.join("Windows Kits/10/bin")).ok())
+            .and_then(|items| {
+                items
+                    .flatten()
+                    .map(|f| f.path().join("x64/rc.exe"))
+                    .filter(|f| f.is_file())
+                    .max()
+            })
+            .unwrap_or_else(|| "rc.exe".into());
+        let mut c = std::process::Command::new(path);
+        c.args(["/nologo", "/fo"])
+            .arg(&file)
+            .arg("assets/Sentinel.rc");
+        c
+    } else {
+        let mut c = std::process::Command::new(if cfg!(windows) {
+            "windres"
+        } else {
+            "x86_64-w64-mingw32-windres"
+        });
+        c.args(["-O", "coff", "assets/Sentinel.rc"]).arg(&file);
+        c
+    };
+    assert!(cmd
+        .status()
+        .expect("Install Windows SDK rc or MinGW windres")
+        .success());
+    println!("cargo:rustc-link-arg-bin=sentinel={}", file.display());
+}
 fn main() {
+    windows_icon();
     println!("cargo:rerun-if-changed=assets/emblem.png");
     let mut r = png::Decoder::new(fs::File::open("assets/emblem.png").unwrap())
         .read_info()

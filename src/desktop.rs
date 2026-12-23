@@ -239,6 +239,16 @@ unsafe fn startup(on: bool) -> bool {
         (data.len() * 2) as _,
     ) == 0
 }
+unsafe fn brand(size: i32) -> HICON {
+    LoadImageW(
+        GetModuleHandleW(null()),
+        101usize as _,
+        IMAGE_ICON,
+        size,
+        size,
+        LR_SHARED,
+    )
+}
 pub unsafe fn run() {
     let lock = CreateMutexW(null(), 0, w!("Local\\SentinelEmblem"));
     if lock.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
@@ -249,6 +259,7 @@ pub unsafe fn run() {
     class.hInstance = GetModuleHandleW(null());
     class.lpszClassName = w!("SentinelEmblem");
     class.lpfnWndProc = Some(proc);
+    class.hIcon = brand(GetSystemMetrics(SM_CXICON));
     class.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
     RegisterClassW(&class);
     let h = window("Sentinel");
@@ -284,21 +295,7 @@ pub unsafe fn run() {
     if c.pos.is_none() {
         place(&mut c)
     }
-    let mut icon = Emblem::new(22);
-    let mut bitmap = Surface::new(icon.w, icon.h);
-    icon.paint(&Config::default(), Mode::default(), 0, bitmap.bytes());
-    let mask = CreateBitmap(icon.w, icon.h, 1, 1, null());
-    SelectObject(bitmap.dc, bitmap.old);
-    let ico = CreateIconIndirect(&ICONINFO {
-        fIcon: 1,
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: mask,
-        hbmColor: bitmap.b,
-    });
-    DeleteObject(mask);
-    drop(bitmap);
-    drop(icon);
+    let ico = brand(GetSystemMetrics(SM_CXSMICON));
     let mut tray: NOTIFYICONDATAW = zeroed();
     tray.cbSize = size_of_val(&tray) as _;
     tray.hWnd = h;
@@ -357,6 +354,9 @@ pub unsafe fn run() {
     let mut last_status = "";
     let mut until = 0;
 
+    let mut particles: Option<season::Burst> = None;
+    let mut previewing = false;
+    let mut shown_key = String::new();
     let mut clock = 0u64;
     let mut prev = GetTickCount64();
     let mut chat = prev + 1800000;
@@ -450,6 +450,7 @@ pub unsafe fn run() {
             }
         }
         let reactive = safe && profile <= 1 && mode.interval != 0;
+        let mut trigger = false;
         if old.full != mode.full {
             extra.event(
                 if mode.full { "fullscreen" } else { "desktop" },
@@ -468,6 +469,9 @@ pub unsafe fn run() {
         }
         for &(k, _) in &engine.events {
             extra.event(k, now, companion::now(), reactive);
+            if dialogue::important(k) && extra.seasonal.allows(k) {
+                trigger = true
+            }
             runner.next = 0
         }
         runner.tick(h, &mut extra, &mut c, mode, &monitor, now, &mut dirty);
@@ -515,12 +519,15 @@ pub unsafe fn run() {
             },
         );
         let message = speech.or(pending);
+        let mut simulated = None;
         let message = if let Some(key) = simulation.take().filter(|_| profile != 3) {
             extra.log("Simulation", &key);
             if reactive {
                 extra.pulse(&key, now)
             }
-            engine.simulate(&key, o, mode)
+            let result = engine.simulate(&key, o, mode);
+            simulated = Some(key);
+            result
         } else {
             message
         };
@@ -585,6 +592,13 @@ pub unsafe fn run() {
                 }
             }
             history_line = false;
+            shown_key = simulated.unwrap_or_else(|| {
+                if k == "urgent" {
+                    "reminder".into()
+                } else {
+                    k.into()
+                }
+            });
             bubble.take();
             bubble = Some(bubble::Bubble::new(h, k, line, &c, now));
         }
@@ -611,6 +625,7 @@ pub unsafe fn run() {
             } else if let Some(line) = b.displayed() {
                 if !history_line {
                     extra.log("Dialogue", line);
+                    trigger |= extra.seasonal.allows(&shown_key);
                     history_line = true;
                 }
                 engine.displayed(b.key, now, o);
@@ -698,6 +713,23 @@ pub unsafe fn run() {
                 ShowWindow(h, SW_HIDE);
             }
         }
+        let preview = take(&mut extra.seasonal.preview);
+        let clear_particles = particles.as_ref().is_some_and(|v| {
+            !reactive || v.expired(now) || (!previewing && !extra.seasonal.enabled)
+        });
+        if clear_particles {
+            particles = None;
+            dirty = true;
+        }
+        if reactive && (preview || trigger && particles.is_none()) {
+            use chrono::Datelike;
+            previewing = preview;
+            particles = Some(season::Burst::new(
+                &extra.seasonal,
+                chrono::Local::now().month(),
+                now,
+            ));
+        }
         if !mode.hidden && (dirty || m.message == WM_TIMER && m.wParam == 2) {
             let effect = extra.reaction.as_ref().and_then(|(at, p)| {
                 let f = now.saturating_sub(*at) as f32 / p.duration.clamp(200, 5000) as f32;
@@ -712,7 +744,11 @@ pub unsafe fn run() {
                 extra.reaction = None
             }
             let changed = logo.react(&c, mode, clock, surface.bytes(), effect);
-            if changed || old.hidden {
+            if let Some(burst) = particles.as_mut() {
+                burst.draw(now, logo.w, logo.h, surface.bytes());
+                surface.present(h, x, y);
+                burst.restore(surface.bytes());
+            } else if changed || old.hidden || clear_particles {
                 surface.present(h, x, y)
             }
             if dirty {
@@ -1048,7 +1084,7 @@ pub unsafe fn run() {
     UnregisterDeviceNotification(usb);
     drop(panel);
     Shell_NotifyIconW(NIM_DELETE, &tray);
-    DestroyIcon(ico);
+
     DestroyWindow(h);
     CloseHandle(lock);
 }

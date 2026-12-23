@@ -17,6 +17,7 @@ const CONDITIONS: [&str; 5] = ["", "AC", "Battery", "Desktop", "Fullscreen"];
 pub(super) struct Editor {
     tab: usize,
     pub detail: bool,
+    pub seasons: bool,
     pub input: Option<(HWND, String)>,
     search: String,
     cat: usize,
@@ -91,6 +92,8 @@ impl Editor {
                 if matches!(
                     $k,
                     "trigger"
+                        | "season"
+                        | "hemi"
                         | "condition"
                         | "action"
                         | "op"
@@ -140,6 +143,46 @@ impl Editor {
             };
         }
         match page {
+            11 => {
+                let s = &d.seasonal;
+                sec!("Seasonal Effects");
+                row!("flakes", "Enable seasonal effects", yes(s.enabled));
+                row!("season", "Season", season::NAMES[s.season.min(4)]);
+                row!(
+                    "hemi",
+                    "Hemisphere",
+                    if s.south { "Southern" } else { "Northern" }
+                );
+                row!(
+                    "amount",
+                    "Intensity",
+                    format!("{}%  ·  {}", s.intensity, s.count())
+                );
+                row!("length", "Duration", format!("{} seconds", s.seconds));
+                btn!("exsnowtest", "Preview effect");
+                line!("Preview requires Active mode with animation enabled.");
+                sec!("Trigger on alerts and displayed dialogue");
+                for k in events
+                    .iter()
+                    .map(String::as_str)
+                    .chain(["ambient", "reminder", "test"])
+                {
+                    let name = match k {
+                        "test" => "Preview, greeting and custom speech".into(),
+                        "ambient" => "Standby dialogue".into(),
+                        _ => k.replace('_', " "),
+                    };
+                    b.row(
+                        x,
+                        y,
+                        w,
+                        &format!("exfx{k}"),
+                        &name,
+                        yes(!s.muted.iter().any(|a| a == k)),
+                    );
+                }
+            }
+
             1 => {
                 for (i, k) in d.pulses.keys().enumerate() {
                     item!(&format!("exrx{i}"), &k.replace('_', " "), self.pulse == i)
@@ -478,7 +521,14 @@ impl Editor {
             }
         };
         match k {
-            _ if k.starts_with("tab")=>self.tab=idx(3),"notices"=>d.notices=!d.notices,"nf"=>d.notify_full=!d.notify_full,"seconds"=>d.seconds=adjust(d.seconds,15).max(1),"dot"=>d.indicator=!d.indicator,
+            "flakes"=>d.seasonal.enabled=!d.seasonal.enabled,
+ "season"=>d.seasonal.season=pick!(&season::NAMES),
+ "hemi"=>d.seasonal.south=pick!(&["Northern","Southern"])==1,
+ "amount"=>d.seasonal.intensity=(d.seasonal.intensity as i32+z*10).clamp(0,100)as u8,
+ "length"=>d.seasonal.seconds=(d.seasonal.seconds as i32+z).clamp(1,15)as u8,
+ "snowtest"=>{d.seasonal.preview=true;return "Preview requested • requires visible animated Active mode".into()},
+ _ if k.starts_with("fx")=>{let v=&mut d.seasonal.muted;let id=&k[2..];if v.iter().any(|s|s==id){v.retain(|s|s!=id)}else{v.push(id.into())}},
+ _ if k.starts_with("tab")=>self.tab=idx(3),"notices"=>d.notices=!d.notices,"nf"=>d.notify_full=!d.notify_full,"seconds"=>d.seconds=adjust(d.seconds,15).max(1),"dot"=>d.indicator=!d.indicator,
  _ if k.starts_with("rx")=>self.pulse=idx(2),_ if k.starts_with("pk")=>self.pack=idx(2),
  "cat"=>self.cat=pick!(&CATS),
             "search" => edit!(self.search),

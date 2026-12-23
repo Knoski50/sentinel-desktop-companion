@@ -753,7 +753,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.1    /    {}",
+                        "Version 0.3.2    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -771,6 +771,15 @@ impl Panel {
             }
             if (page == 1 || page == 3) && !self.editor.detail {
                 let emblem = page == 1;
+                if emblem {
+                    b.button(
+                        (x, y, width, 36),
+                        "seasons",
+                        "Seasonal Effects   ›",
+                        self.editor.seasons,
+                    );
+                    y += 44;
+                }
                 if !emblem {
                     let s = style;
                     b.rect(x, y, width, 110, 14, CARD);
@@ -1143,7 +1152,15 @@ impl Panel {
                 row!("", "Project", "Knoski50 / Sentinel");
             }
             if !matches!(page, 1 | 3) || self.editor.detail {
-                self.editor.draw(b, d, page, x, &mut y, width, &self.events);
+                self.editor.draw(
+                    b,
+                    d,
+                    if self.editor.seasons { 11 } else { page },
+                    x,
+                    &mut y,
+                    width,
+                    &self.events,
+                );
             }
             self.max = (y + self.scroll - h + 44).max(0);
             if self.scroll > self.max {
@@ -1154,11 +1171,18 @@ impl Panel {
             b.rect(side, 0, 1, h, 0, EDGE);
             b.rect(0, 0, w + 2, 72, 0, 0x17181e);
             b.rect(0, 71, w, 1, 0, EDGE);
-            for j in 0..3 {
-                for k in 0..18 {
-                    b.rect(22 + 6 * j + (17 - k) / 3, 26 + k, 4, 1, 0, RED)
-                }
-            }
+            let size = b.px(26);
+            DrawIconEx(
+                b.buf.dc,
+                b.px(18),
+                b.px(22),
+                brand(size),
+                size,
+                size,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
             b.text("SENTINEL", 54, 20, side - 62, 21, WHITE, true, 0);
             b.text(PAGES[page], x, 17, width - 38, 25, WHITE, true, 0);
             if matches!(page, 1 | 3) {
@@ -1328,6 +1352,7 @@ impl Panel {
             WM_LBUTTONDOWN => {
                 self.note.clear();
                 if y < 72 && id == "detail" {
+                    self.editor.seasons = false;
                     self.editor.detail = !self.editor.detail;
                     self.scroll = 0;
                 } else if y < 72 {
@@ -1344,6 +1369,11 @@ impl Panel {
                     let key = id.trim_start_matches('-');
                     let num = |at: usize| key[at..].parse::<usize>().unwrap_or_default();
                     match key {
+                        "seasons" => {
+                            self.editor.seasons = true;
+                            self.editor.detail = true;
+                            self.scroll = 0
+                        }
                         "cancel" => self.action = 3,
                         _ if key.starts_with("ex") => {
                             self.note =
@@ -1463,6 +1493,7 @@ impl Panel {
                             }
                         }
                         _ if key.starts_with("nav") => {
+                            self.editor.seasons = false;
                             self.editor.detail = false;
                             self.page = num(3);
                             self.hover.clear();

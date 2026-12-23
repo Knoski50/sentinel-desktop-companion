@@ -344,6 +344,7 @@ pub struct Data {
     pub reminders: Vec<Reminder>,
     pub packs: Vec<Pack>,
     pub active: String,
+    pub seasonal: crate::season::Settings,
     pub pulses: Map<String, Pulse>,
     pub persist: bool,
     pub capacity: usize,
@@ -395,6 +396,7 @@ impl Default for Data {
             reminders: vec![],
             packs: vec![],
             active: String::new(),
+            seasonal: Default::default(),
             pulses: [
                 "plug", "unplug", "offline", "online", "cpu_hot", "gpu_hot", "reminder", "manual",
             ]
