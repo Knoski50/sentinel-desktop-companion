@@ -193,11 +193,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
         WM_APP | WM_DISPLAYCHANGE | WM_CLOSE => {
+            if m == WM_APP && l as u32 == WM_RBUTTONUP {
+                EndMenu();
+            }
             PostMessageW(h, WM_APP + 1, m as usize, l);
             0
         }
         _ => DefWindowProcW(h, m, w, l),
     }
+}
+unsafe extern "system" fn menu_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    if (m == WM_ACTIVATE && w & 0xffff == WA_INACTIVE as usize)
+        || (m == WM_ACTIVATEAPP && w == 0)
+        || m == WM_CANCELMODE
+    {
+        EndMenu();
+    }
+    DefWindowProcW(h, m, w, l)
 }
 unsafe fn window(title: &str) -> HWND {
     CreateWindowExW(
@@ -261,6 +273,9 @@ pub unsafe fn run() {
     class.lpfnWndProc = Some(proc);
     class.hIcon = brand(GetSystemMetrics(SM_CXICON));
     class.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+    RegisterClassW(&class);
+    class.lpszClassName = w!("SentinelMenuOwner");
+    class.lpfnWndProc = Some(menu_proc);
     RegisterClassW(&class);
     let h = window("Sentinel");
     if h.is_null() {
@@ -348,7 +363,9 @@ pub unsafe fn run() {
     }
     let mut simulation: Option<String> = None;
     let mut heartbeat = 500;
-    let mut tick = 0;
+    let epoch = std::time::Instant::now();
+    let mut frames = pacing::Pacer::default();
+    let mut repaint = false;
     let mut notice: Option<panel::Badge> = None;
     let mut dot: Option<panel::Badge> = None;
     let mut last_status = "";
@@ -359,8 +376,8 @@ pub unsafe fn run() {
     let mut pass = c.pass;
     let mut shown_key = String::new();
     let mut clock = 0u64;
-    let mut prev = GetTickCount64();
-    let mut chat = prev + 1800000;
+    let mut prev = 0;
+    let mut chat = GetTickCount64() + 1800000;
     loop {
         let now = GetTickCount64();
         if extra.wants_ac() != ac_on {
@@ -490,8 +507,13 @@ pub unsafe fn run() {
             runner.next = 0;
         }
         for &(k, _) in &engine.events {
-            extra.event(k, now, companion::now(), reactive);
-            if dialogue::important(k) && extra.seasonal.allows(k) {
+            extra.event(
+                k,
+                now,
+                companion::now(),
+                reactive && dialogue::metric_index(k).is_none(),
+            );
+            if k == "low" && extra.seasonal.allows(k) {
                 trigger = true
             }
             runner.next = 0
@@ -648,6 +670,9 @@ pub unsafe fn run() {
             } else if let Some(line) = b.displayed() {
                 if !history_line {
                     extra.log("Dialogue", line);
+                    if reactive && dialogue::METRICS.contains(&b.key) {
+                        extra.pulse(b.key, now);
+                    }
                     trigger |= extra.seasonal.allows(&shown_key);
                     history_line = true;
                 }
@@ -660,17 +685,7 @@ pub unsafe fn run() {
             }
         }
 
-        if mode.interval > 0 {
-            clock += now - prev
-        }
-        prev = now;
-        if mode.interval != tick {
-            KillTimer(h, 2);
-            tick = mode.interval;
-            if tick > 0 {
-                SetTimer(h, 2, tick, None);
-            }
-        }
+        let tick = mode.interval;
         let (x, y) = c.pos.unwrap();
         let status = extra.status();
         let changed_status = status != last_status;
@@ -731,13 +746,22 @@ pub unsafe fn run() {
                 ShowWindow(h, SW_HIDE);
             }
         }
+        let ns = epoch.elapsed().as_nanos() as u64;
+        let frame_ms = ns / 1_000_000;
+        if tick > 0 {
+            clock += frame_ms - prev;
+        }
+        prev = frame_ms;
+        let due = frames.due(ns, tick);
         let particle_frame = particles.advance(
             &mut extra.seasonal,
-            now,
+            frame_ms,
             animated && !mode.no_particles,
             trigger,
         );
-        if !mode.hidden && (particle_frame || dirty || m.message == WM_TIMER && m.wParam == 2) {
+        repaint |= particle_frame || dirty;
+        if !mode.hidden && (due || tick == 0 && repaint) {
+            let refresh = std::mem::take(&mut repaint);
             let effect = extra.reaction.as_ref().and_then(|(at, p)| {
                 let f = now.saturating_sub(*at) as f32 / p.duration.clamp(200, 5000) as f32;
                 (f < 1.).then(|| {
@@ -752,13 +776,13 @@ pub unsafe fn run() {
             }
             let changed = logo.react(&c, mode, clock, surface.bytes(), effect);
             if let Some(burst) = particles.visible() {
-                burst.draw(now, logo.w, logo.h, surface.bytes());
+                burst.draw(frame_ms, logo.w, logo.h, surface.bytes());
                 surface.present(h, x, y);
                 burst.restore(surface.bytes());
-            } else if changed || old.hidden || particle_frame {
+            } else if changed || refresh {
                 surface.present(h, x, y)
             }
-            if dirty {
+            if refresh && IsWindowVisible(h) == 0 {
                 ShowWindow(h, SW_SHOWNOACTIVATE);
             }
         }
@@ -867,7 +891,40 @@ pub unsafe fn run() {
             );
         }
         dirty = false;
-        if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+        // Sleep until the absolute frame deadline or input, whichever comes first.
+        if tick != 0 {
+            loop {
+                let wait = frames
+                    .next
+                    .saturating_sub(epoch.elapsed().as_nanos() as u64);
+                if wait == 0 {
+                    if PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        break;
+                    }
+                    m = zeroed();
+                    m.hwnd = h;
+                    m.message = WM_TIMER;
+                    m.wParam = 2;
+                    break;
+                }
+                if MsgWaitForMultipleObjectsEx(
+                    0,
+                    null(),
+                    wait.div_ceil(1_000_000) as u32,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                ) == WAIT_FAILED
+                {
+                    return;
+                }
+                if PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    break;
+                }
+            }
+            if m.message == WM_QUIT {
+                break;
+            }
+        } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
             break;
         }
         let pt = m.pt;
@@ -1036,15 +1093,42 @@ pub unsafe fn run() {
                     }
                     let mut p = zeroed();
                     GetCursorPos(&mut p);
+                    // Use a transient activatable tool window even when the emblem is hidden.
+                    drag = None;
+                    if GetCapture() == h {
+                        ReleaseCapture();
+                    }
+                    let owner = CreateWindowExW(
+                        WS_EX_TOOLWINDOW,
+                        w!("SentinelMenuOwner"),
+                        null(),
+                        WS_POPUP,
+                        p.x,
+                        p.y,
+                        0,
+                        0,
+                        null_mut(),
+                        null_mut(),
+                        GetModuleHandleW(null()),
+                        null(),
+                    );
+                    if owner.is_null() {
+                        DestroyMenu(menu);
+                        continue;
+                    }
+                    ShowWindow(owner, SW_SHOWNOACTIVATE);
+                    SetForegroundWindow(owner);
                     let id = TrackPopupMenu(
                         menu,
                         TPM_RETURNCMD | TPM_RIGHTBUTTON,
                         p.x,
                         p.y,
                         0,
-                        h,
+                        owner,
                         null(),
                     );
+                    PostMessageW(h, WM_NULL, 0, 0);
+                    DestroyWindow(owner);
                     DestroyMenu(menu);
                     id
                 } else {

@@ -6,7 +6,7 @@ pub struct Options(pub Map<String, i32>);
 pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Monitoring", 1, 0, 1, 1),
     ("CPU %", 90, 50, 100, 5),
-    ("RAM %", 78, 50, 100, 1),
+    ("RAM %", 80, 50, 100, 1),
     ("GPU %", 95, 50, 100, 5),
     ("CPU °C", 90, 50, 110, 5),
     ("GPU °C", 85, 50, 110, 5),
@@ -26,8 +26,54 @@ pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Fullscreen dialogue", 1, 0, 1, 1),
     ("Fullscreen warnings", 0, 0, 1, 1),
     ("Logging", 0, 0, 1, 1),
+    ("CPU gap", 40, 1, 110, 1),
+    ("CPU hold", 0, 0, 300, 5),
+    ("CPU cooldown", 15, 0, 3600, 5),
+    ("CPU recovery", 0, 0, 1, 1),
+    ("RAM gap", 30, 1, 110, 1),
+    ("RAM hold", 0, 0, 300, 5),
+    ("RAM cooldown", 15, 0, 3600, 5),
+    ("RAM recovery", 0, 0, 1, 1),
+    ("GPU gap", 30, 1, 110, 1),
+    ("GPU hold", 0, 0, 300, 5),
+    ("GPU cooldown", 15, 0, 3600, 5),
+    ("GPU recovery", 0, 0, 1, 1),
+    ("CPU heat gap", 12, 1, 110, 1),
+    ("CPU heat hold", 0, 0, 300, 5),
+    ("CPU heat cooldown", 15, 0, 3600, 5),
+    ("CPU heat recovery", 0, 0, 1, 1),
+    ("GPU heat gap", 10, 1, 110, 1),
+    ("GPU heat hold", 0, 0, 300, 5),
+    ("GPU heat cooldown", 15, 0, 3600, 5),
+    ("GPU heat recovery", 0, 0, 1, 1),
 ];
+pub const METRICS: [&str; 5] = ["cpu", "ram", "gpu", "cpu_hot", "gpu_hot"];
+const RECOVER: [&str; 5] = ["cpu_ok", "ram_ok", "gpu_ok", "cpu_cool", "gpu_cool"];
+pub fn metric_index(k: &str) -> Option<usize> {
+    METRICS
+        .iter()
+        .position(|&v| v == k)
+        .or_else(|| RECOVER.iter().position(|&v| v == k))
+}
+#[derive(Default, Clone, Copy)]
+struct Alert {
+    since: Option<u64>,
+    latched: bool,
+    announced: bool,
+}
 impl Options {
+    pub fn rearm(&self, i: usize) -> i32 {
+        self.get(ROWS[1 + i].0) - self.get(ROWS[22 + i * 4].0)
+    }
+    pub fn validate_metrics(&mut self) {
+        for i in 0..5 {
+            let key = ROWS[22 + 4 * i].0;
+            let high = self.get(ROWS[1 + i].0);
+            if let Some(g) = self.0.get_mut(key) {
+                *g = (*g).clamp(1, high);
+            }
+        }
+    }
     pub fn get(&self, k: &str) -> i32 {
         if let Some(&(_, v, a, b, _)) = ROWS.iter().find(|r| r.0 == k) {
             self.0.get(k).copied().unwrap_or(v).clamp(a, b)
@@ -40,7 +86,12 @@ impl Options {
     }
     pub fn adjust(&mut self, i: usize, dir: i32) {
         let (k, _, a, b, step) = ROWS[i];
-        let n = self.get(k) + dir * step;
+        let current = if i >= 22 && (i - 22) % 4 == 2 && !self.0.contains_key(k) {
+            self.get("Repeat cooldown")
+        } else {
+            self.get(k)
+        };
+        let n = current + dir * step;
         self.0.insert(
             k.into(),
             if b == 1 {
@@ -58,7 +109,10 @@ pub fn important(k: &str) -> bool {
     matches!(k, "low" | "cpu_hot" | "gpu_hot" | "ram")
 }
 pub fn allowed(o: &Options, m: Mode, k: &str) -> bool {
-    m.profile != 3
+    let enabled = metric_index(k)
+        .is_none_or(|i| o.on(METRICS[i]) && (k == METRICS[i] || o.on(ROWS[25 + 4 * i].0)));
+    enabled
+        && m.profile != 3
         && (m.profile != 2
             || matches!(
                 k,
@@ -85,7 +139,7 @@ pub struct Engine {
     pub db: Map<String, Vec<String>>,
     pub events: Vec<(&'static str, String)>,
     states: Map<&'static str, String>,
-    counts: Map<&'static str, u8>,
+    alerts: [Alert; 5],
     history: Map<&'static str, (usize, u64)>,
     queue: Vec<(u8, &'static str, String, u64)>,
     pending: Option<(&'static str, usize)>,
@@ -125,16 +179,43 @@ impl Engine {
         };
         self.edge("wifi", v, k)
     }
-    pub fn warning(&mut self, k: &'static str, v: Option<i32>, limit: i32, unit: &str) {
-        let count = self.counts.entry(k).or_default();
-        if let Some(n) = v.filter(|&n| n >= limit) {
-            *count = count.saturating_add(1);
-            if *count == 3 {
-                self.events.push((k, format!("{n}{unit}")))
-            }
-        } else {
+    // Only actual samples can rearm. Baselines and cooldown expiry cannot.
+    pub fn sample(&mut self, i: usize, value: Option<i32>, now: u64, o: &Options) {
+        let k = METRICS[i];
+        let ok = RECOVER[i];
+        let a = &mut self.alerts[i];
+        let Some(n) = value else {
+            a.since = None;
+            self.queue.retain(|v| v.1 != k && v.1 != ok);
+            return;
+        };
+        let unit = if i < 3 { "%" } else { " °C" };
+        if n < o.get(ROWS[1 + i].0) {
+            a.since = None;
             self.queue.retain(|v| v.1 != k);
-            *count = 0
+            if a.latched && n <= o.rearm(i) {
+                if a.announced && o.on(ROWS[25 + 4 * i].0) && o.on(k) {
+                    let label = [
+                        "CPU usage",
+                        "Memory usage",
+                        "GPU usage",
+                        "CPU temperature",
+                        "GPU temperature",
+                    ][i];
+                    self.events
+                        .push((ok, format!("{label} recovered to {n}{unit}.")));
+                }
+                *a = Alert::default();
+            }
+            return;
+        }
+        self.queue.retain(|v| v.1 != ok);
+        if !a.latched
+            && now.saturating_sub(*a.since.get_or_insert(now))
+                >= o.get(ROWS[23 + 4 * i].0) as u64 * 1000
+        {
+            a.latched = true;
+            self.events.push((k, format!("{n}{unit}")));
         }
     }
     pub fn simulate(&mut self, key: &str, o: &Options, m: Mode) -> Option<(&'static str, String)> {
@@ -172,15 +253,19 @@ impl Engine {
     pub fn displayed(&mut self, k: &str, now: u64, o: &Options) {
         if let Some((id, i)) = self.pending.take() {
             if id == k {
+                if let Some(i) = METRICS.iter().position(|&v| v == k) {
+                    self.alerts[i].announced = true;
+                }
+                let override_secs = metric_index(k).and_then(|i| {
+                    let key = ROWS[24 + 4 * i].0;
+                    o.0.contains_key(key).then(|| o.get(key) as u32)
+                });
                 self.history.insert(
                     id,
                     (
                         i,
-                        now + self
-                            .pack
-                            .as_ref()
-                            .and_then(|p| p.cooldown.get(k))
-                            .copied()
+                        now + override_secs
+                            .or_else(|| self.pack.as_ref().and_then(|p| p.cooldown.get(k)).copied())
                             .unwrap_or(o.get("Repeat cooldown") as u32)
                             as u64
                             * 1000,
@@ -294,6 +379,10 @@ impl Engine {
             self.last_event = k.into()
         }
         self.decision += &format!("{k} selected");
+        if RECOVER.contains(&k) {
+            self.pending = Some((k, 0));
+            return Some((k, value));
+        }
         if k == "ambient" {
             self.pending = Some((k, 0));
             return Some((
@@ -420,11 +509,13 @@ mod tests {
     #[test]
     fn sensors() {
         let mut e = Engine::new(3);
-        for v in [Some(99), None, Some(92), Some(95)] {
-            e.warning("cpu", v, 90, "%")
+        let mut o = Options::default();
+        o.0.insert("CPU hold".into(), 10);
+        for (i, v) in [Some(99), None, Some(92), Some(95)].into_iter().enumerate() {
+            e.sample(0, v, i as u64 * 5000, &o)
         }
         assert!(e.events.is_empty());
-        e.warning("cpu", Some(99), 90, "%");
+        e.sample(0, Some(99), 20000, &o);
         assert_eq!(e.events.len(), 1);
         assert!(e.db.values().all(|v| v.len() == 9))
     }
@@ -455,7 +546,9 @@ impl Engine {
         self.ac = AcState::default();
         self.queue.clear();
         self.states.clear();
-        self.counts.clear();
+        for a in &mut self.alerts {
+            a.since = None;
+        }
         self.events.clear()
     }
 }
@@ -682,4 +775,92 @@ fn queue_and_display_clock() {
     assert_eq!(e.queue.len(), 5);
     assert_eq!(e.next(&o, m, 18000, Some("idle")).unwrap().0, "low");
     assert!(e.next(&o, m, 50000, None).is_none())
+}
+
+#[cfg(test)]
+mod metric_tests {
+    use super::*;
+    #[test]
+    fn independent_latches_survive_time_and_mode_changes() {
+        let o = Options::default();
+        let mut e = Engine::default();
+        for (i, (cpu, ram)) in [(60, 80), (90, 82), (87, 79), (90, 83)]
+            .into_iter()
+            .enumerate()
+        {
+            e.sample(0, Some(cpu), i as u64 * 60_000, &o);
+            e.sample(1, Some(ram), i as u64 * 60_000, &o);
+        }
+        assert_eq!(
+            e.events.iter().map(|x| x.0).collect::<Vec<_>>(),
+            ["ram", "cpu"]
+        );
+        e.baseline();
+        e.sample(0, None, 300000, &o);
+        e.sample(0, Some(95), 310000, &o);
+        e.sample(1, Some(51), 310000, &o);
+        e.sample(1, Some(85), 320000, &o);
+        assert!(e.events.is_empty());
+        e.sample(0, Some(45), 330000, &o);
+        e.sample(0, Some(90), 340000, &o);
+        e.sample(1, Some(50), 340000, &o);
+        e.sample(1, Some(80), 350000, &o);
+        assert_eq!(
+            e.events.iter().map(|x| x.0).collect::<Vec<_>>(),
+            ["cpu", "ram"]
+        );
+    }
+    #[test]
+    fn recovery_only_after_display_and_explicit_opt_in() {
+        let mut o = Options::default();
+        let mut e = Engine::new(123);
+        let m = Mode::default();
+        o.0.insert("RAM recovery".into(), 1);
+        o.0.insert("RAM cooldown".into(), 60);
+        e.sample(1, Some(82), 0, &o);
+        assert_eq!(e.choose(&o, m, 0).unwrap().0, "ram");
+        e.sample(1, Some(50), 5000, &o);
+        assert_eq!(e.choose(&o, m, 5000).unwrap().0, "ram_ok");
+        e.sample(1, Some(82), 20000, &o);
+        assert!(e.choose(&o, m, 20000).is_none());
+        e.sample(1, Some(82), 70000, &o);
+        assert!(e.choose(&o, m, 70000).is_none());
+        e.sample(1, Some(50), 80000, &o);
+        assert!(e.choose(&o, m, 80000).is_none());
+        e.sample(1, Some(80), 85000, &o);
+        assert_eq!(e.choose(&o, m, 85000).unwrap().0, "ram");
+    }
+    #[test]
+    fn saved_thresholds_and_thermal_gaps() {
+        let mut c = crate::Config::default();
+        let o = &mut c.awareness;
+        o.0.insert("RAM %".into(), 78);
+        o.0.insert("CPU gap".into(), 999);
+        o.0.insert("GPU heat hold".into(), 10);
+        c.clamp();
+        let loaded: crate::Config =
+            serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        let o = loaded.awareness;
+        assert_eq!(
+            (o.rearm(0), o.rearm(1), o.rearm(2), o.rearm(3), o.rearm(4)),
+            (0, 48, 65, 78, 75)
+        );
+        let mut e = Engine::default();
+        for i in 2..5 {
+            let high = o.get(ROWS[i + 1].0);
+            for (t, v) in [
+                (0, high),
+                (5000, high),
+                (10000, high),
+                (15000, high - 1),
+                (20000, high),
+                (30000, o.rearm(i)),
+                (35000, high),
+                (45000, high),
+            ] {
+                e.sample(i, Some(v), t, &o);
+            }
+            assert_eq!(e.events.iter().filter(|x| x.0 == METRICS[i]).count(), 2);
+        }
+    }
 }

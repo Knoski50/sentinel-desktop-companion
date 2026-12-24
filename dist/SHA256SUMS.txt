@@ -1,2 +1,2 @@
-63f51972855d9d181c427baa064f82eefe87487e9a208fe0bc5c40e664b738ac  dist/Sentinel-Setup-x64.exe
-f805fdb0dc32ab427eb1064d76a02d6e18af5317414120b9a3b85a38df0a1796  dist/Sentinel.exe
+0f87b1cc14f68236d09eb926a2adc33f4d2f2808171b8b2518e20cc783436865  dist/Sentinel-Setup-x64.exe
+a4b492f4fe8a5ffc76fdacfe92252c94bd09aa420af0f1d5c7ecb82b7cb8ba87  dist/Sentinel.exe

@@ -452,11 +452,11 @@ impl Monitor {
                 } else {
                     None
                 };
-                for (i, k) in ["cpu", "ram", "gpu"].into_iter().enumerate() {
+                for i in 0..3 {
                     if let Some(v) = self.readings[i] {
                         self.success[i] = Some((v, now))
                     }
-                    e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), "%")
+                    e.sample(i, self.readings[i], now, o)
                 }
                 if o.on("monitor-activity") {
                     let mut li = LASTINPUTINFO {
@@ -504,11 +504,11 @@ impl Monitor {
             self.readings[3] = cpu_temp();
             self.readings[4] = gpu_temp();
             self.changed = true;
-            for (i, k) in [(3, "cpu_hot"), (4, "gpu_hot")] {
+            for i in 3..5 {
                 if let Some(v) = self.readings[i] {
                     self.success[i] = Some((v, now))
                 }
-                e.warning(k, self.readings[i], o.get(ROWS[i + 1].0), " °C")
+                e.sample(i, self.readings[i], now, o)
             }
         }
     }

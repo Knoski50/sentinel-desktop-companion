@@ -118,6 +118,7 @@ impl Default for Config {
 }
 impl Config {
     pub fn clamp(&mut self) {
+        self.awareness.validate_metrics();
         self.profile = self.profile.min(3);
         self.protection.activate = self.protection.activate.clamp(2, 100);
         self.protection.recover = self
@@ -517,3 +518,4 @@ fn fullscreen_restore() {
         assert!(i.apply(&mut c, false));
     }
 }
+pub mod pacing;

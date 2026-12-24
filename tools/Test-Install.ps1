@@ -3,11 +3,11 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') {throw 'CI only'}
 $dir = "$env:LOCALAPPDATA\Programs\Sentinel"
 $prefs = "$env:LOCALAPPDATA\Sentinel"
-$prior = Join-Path $env:RUNNER_TEMP 'Sentinel-032.exe'
-Invoke-WebRequest 'https://github.com/Knoski50/sentinel-desktop-companion/releases/download/v0.3.2/Sentinel-Setup-x64.exe' -OutFile $prior -MaximumRetryCount 2
-if ((Get-FileHash $prior).Hash -ne 'b7cbddd46c79c37765aa0fdf63ce606abc51181afe89bfce15cdb0e28c19ddca') { throw 'Unexpected baseline installer' }
+$prior = Join-Path $env:RUNNER_TEMP 'Sentinel-033.exe'
+Invoke-WebRequest 'https://github.com/Knoski50/sentinel-desktop-companion/releases/download/v0.3.3/Sentinel-Setup-x64.exe' -OutFile $prior -MaximumRetryCount 2
+if ((Get-FileHash $prior).Hash -ne '121c15ea3810d2dfb8692e35a6c76dc5915b63c750032c61b100541c83692ab7') { throw 'Unexpected baseline installer' }
 $old = Start-Process $prior -ArgumentList /S -PassThru
-if (!$old.WaitForExit(60000) -or $old.ExitCode -ne 0 -or !(Test-Path "$dir\Sentinel.exe")) {throw '0.3.2 baseline install failed'}
+if (!$old.WaitForExit(60000) -or $old.ExitCode -ne 0 -or !(Test-Path "$dir\Sentinel.exe")) {throw '0.3.3 baseline install failed'}
 New-Item -ItemType Directory $prefs -Force | Out-Null
 Set-Content "$prefs\emblem.json" '{"profile":2,"width":167}' -Encoding ASCII
 $before = (Get-FileHash "$prefs\emblem.json").Hash

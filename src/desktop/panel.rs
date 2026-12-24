@@ -755,7 +755,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.3    /    {}",
+                        "Version 0.3.4    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -984,7 +984,66 @@ impl Panel {
                         yes(o.on(&key))
                     );
                     for &i in indices {
-                        opt!(i)
+                        if i > 5 {
+                            opt!(i);
+                            continue;
+                        }
+                        let j = i - 1;
+                        let base = 22 + 4 * j;
+                        let key = dialogue::METRICS[j];
+                        let unit = if j < 3 { "%" } else { " °C" };
+                        sec!(&format!(
+                            "{}    •    Rearm at {}{}",
+                            ROWS[i].0,
+                            o.rearm(j),
+                            unit
+                        ));
+                        for (left, right) in [(0, 1), (2, 3), (4, 5)] {
+                            let mut bottom = y;
+                            for n in [left, right] {
+                                let mut line = y;
+                                let (id, label, value) = match n {
+                                    0 => (
+                                        format!("event{key}"),
+                                        "Dialogue",
+                                        yes(o.on(key)).to_string(),
+                                    ),
+                                    1 => (format!("opt{i}"), "High", o.get(ROWS[i].0).to_string()),
+                                    _ => {
+                                        let idx = base + n - 2;
+                                        let k = ROWS[idx].0;
+                                        let v = if n == 5 {
+                                            yes(o.on(k)).to_string()
+                                        } else if n == 4 && !o.0.contains_key(k) {
+                                            o.get("Repeat cooldown").to_string()
+                                        } else {
+                                            o.get(k).to_string()
+                                        };
+                                        (
+                                            format!("opt{idx}"),
+                                            ["Rearm gap", "Hold (s)", "Cooldown (s)", "Recovery"]
+                                                [n - 2],
+                                            v,
+                                        )
+                                    }
+                                };
+                                if width < 670 {
+                                    b.row(x, &mut y, width, &id, label, &value);
+                                    bottom = y;
+                                } else {
+                                    b.row(
+                                        x + (n % 2) as i32 * ((width + 8) / 2),
+                                        &mut line,
+                                        (width - 8) / 2,
+                                        &id,
+                                        label,
+                                        &value,
+                                    );
+                                    bottom = line;
+                                }
+                            }
+                            y = bottom;
+                        }
                     }
                 }
                 sec!("Sampling");
@@ -1133,7 +1192,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.3");
+                row!("", "Installed version", "0.3.4");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1305,7 +1364,7 @@ impl Panel {
                 if d.save_error {
                     "Error • Could not save companion settings"
                 } else if self.note.is_empty() {
-                    "Saved   /   Sentinel 0.3.3"
+                    "Saved   /   Sentinel 0.3.4"
                 } else {
                     &self.note
                 },

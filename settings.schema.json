@@ -112,7 +112,7 @@
           "type": "integer",
           "minimum": 50,
           "maximum": 100,
-          "default": 78
+          "default": 80
         },
         "GPU %": {
           "type": "integer",
@@ -407,6 +407,126 @@
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "CPU gap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 110,
+          "default": 40
+        },
+        "CPU hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
+        "CPU cooldown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 15
+        },
+        "CPU recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "RAM gap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 110,
+          "default": 30
+        },
+        "RAM hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
+        "RAM cooldown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 15
+        },
+        "RAM recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "GPU gap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 110,
+          "default": 30
+        },
+        "GPU hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
+        "GPU cooldown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 15
+        },
+        "GPU recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "CPU heat gap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 110,
+          "default": 12
+        },
+        "CPU heat hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
+        "CPU heat cooldown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 15
+        },
+        "CPU heat recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "GPU heat gap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 110,
+          "default": 10
+        },
+        "GPU heat hold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
+        "GPU heat cooldown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 15
+        },
+        "GPU heat recovery": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         }
       },
       "additionalProperties": false
