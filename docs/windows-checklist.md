@@ -68,3 +68,9 @@ Each label describes a manually prepared scenario. The script waits five seconds
 - [ ] Toggle master and rule from the tray, settings and registered shortcuts. Verify tooltip, indicator, waiting state and cancellation history. Check disabled notices and fullscreen behavior separately.
 - [ ] Run benign commands with exit 0 and exit 1. Check status and redaction. Repeatedly dismiss notices and check handles. Verify no idle animation in Silent.
 - [ ] Check the public upgrade from 0.3.1, including download and relaunch. Repeat physical AC tests in Silent.
+
+## 0.3.4
+
+- In Active, run Preview twice per cadence, including while a borderless app holds focus. Restart in each fade and mid-motion. Confirm no blank one-second lead-in and no breathing reset. Check Silent and both protection policies.
+- Open each menu repeatedly. Try Escape, outside clicks on the desktop and another app, Alt+Tab, opening the other menu, and selecting a command. Test tray access with the emblem hidden and with click-through on. Verify input returns to the chosen app.
+- Try each Monitoring alert with Hold and Recovery on and off. Let the cooldown expire while usage stays high. Verify only genuine recovery rearms and no muted warning produces particles. Restart to check persistence and compare automation history.

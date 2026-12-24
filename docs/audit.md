@@ -1,3 +1,7 @@
+# 0.3.4
+
+Cargo.lock changes only the application version. The main thread replaces the periodic logo timer with a deadline-based Windows message wait. Static and hidden operation block on messages. No timer-resolution changes, global input hooks, new workers, services, dependencies or polling intervals. Metric latches use five fixed records. The foreground menu owner exists only during a native popup.
+
 # 0.3.3 dependency changes
 
 No new runtime dependencies, services, threads or timers. The existing scheduler draws one seasonal layer. Live and preview state reuse bounded buffers and cached sprites. RAM pressure sampling shares the monitor read and skips it when neither policy nor monitoring needs it. CI downloads the previous public installer and verifies its pinned SHA-256 before upgrade testing.

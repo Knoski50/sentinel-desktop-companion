@@ -1,3 +1,40 @@
+# 0.3.4 verification
+
+## Frame pacing
+
+Instrumented GNU release builds under Wine logged a monotonic timestamp and dispatch message immediately before each particle draw, retaining the trace in memory until shutdown. Two five-second Preview clicks per cadence, a borderless test window for the cap, Xvfb at 1600 × 1000. Exclude gaps between runs. This measures scheduling at draw time, not display refresh or native Windows frame times.
+
+In 0.3.3, mouse down and mouse up each bypassed the repeating 42 or 84 ms timer through a dirty flag. The trace showed four extra input-driven frames at each cadence. The timer also rounded the target interval upward on every tick. No evidence showed a one-second asset load. Native timer coalescing may add variability. The new message wait uses absolute deadlines, skips overdue frames and merges requests. Seasonal state initializes immediately, with its own monotonic timeline. Cached particles move during both fades.
+
+| Target | Version | Frames | Mean ms | Sample SD ms | Range ms |
+|---|---|---:|---:|---:|---:|
+| 24 FPS | 0.3.3 | 242 | 41.42 | 3.83 | 9.04–43.02 |
+| 24 FPS | 0.3.4 | 240 | 41.63 | 1.62 | 29.09–53.12 |
+| 12 FPS | 0.3.3 | 123 | 82.05 | 9.13 | 22.64–85.08 |
+| 12 FPS | 0.3.4 | 120 | 83.34 | 2.00 | 72.08–93.49 |
+
+One final desktop frame coincided with a mouse event when a deadline was due. The cap controls the scheduled rate. Late OS dispatch can still produce individual shorter or longer intervals.
+
+## Resources
+
+Short Wine samples of GNU builds. The two desktop runs used the same isolated prefix, six seconds each. CPU is process time divided by elapsed time and the two-CPU quota. RSS uses Linux process samples every 250 ms, excluding Wine services. A concurrent compiler ran during part of the benchmark. Small differences are inconclusive.
+
+| Scenario | CPU % | RSS MiB |
+|---|---:|---:|
+| 0.3.3 desktop | 0.915 | 24.86 |
+| 0.3.4 desktop | 0.915 | 24.73 |
+| Borderless, 8 s | 0.685 | 24.73 |
+| Silent, 6 s | 0.083 | 23.53 |
+| Overview, 6 s | 3.411 | 30.19 |
+| Seasonal controls, 4 s | 1.494 | 30.94 |
+| Preview, 4 s | 1.869 | 30.94 |
+| 100 rapid preview clicks, 16 s | 8.004 | 30.94 |
+| After previews, 10 s | 0.897 | 30.94 |
+| Before 12 menu interactions | 1.493 | 30.23 |
+| After 12 menu interactions | 1.619 | 30.48 |
+
+Wine tests sent emblem and notification-area callback messages to the real application and checked Windows menu mode before and after Escape, outside clicks, switching foreground windows and keyboard selection. Both interaction preferences were tested. The real Explorer notification area and physical input still need Windows verification. The small RSS change during menu use is not proof of a leak or of long-term stability. Native CPU, GPU, RAM and game impact remain unmeasured. The user's 6–9 MB and rounded zero utilization readings are earlier snapshots.
+
 # 0.3.3 compatibility benchmark
 
 Wine, Xvfb 1600 × 1000, GNU release, two CPU quota. Sentinel process CPU normalized to two CPUs, Linux RSS sampled every 250 ms. These short windows include UI input during the click test. They exclude separate Wine processes.

@@ -1,4 +1,4 @@
-# Companion controls in 0.3.3
+# Companion controls in 0.3.4
 
 Open Sentinel from the tray. Scroll with the wheel. Select a text field, type, then press Enter to save or Esc to cancel. The new pages use the existing native settings window.
 

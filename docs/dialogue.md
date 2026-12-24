@@ -27,3 +27,19 @@ The manager compares changes against a silent baseline. Network changes settle f
 Up to five pending entries expire after 30 seconds. Newer changes replace queued changes in the same family. Warnings can interrupt idle or ambient speech. Heat and low battery rank first, then charger, RAM, Wi-Fi and wake, then routine speech. The cooldown starts on the first successfully rendered visible text. Opposite directions and unrelated keys have independent clocks. Profile changes and protection boundaries clear pending speech. Changes suppressed by policy are discarded. Source-specific timing still applies, including inactivity intervals and sustained resource thresholds. Standby chatter in Full Awareness is linked to the idle switch, roughly every 30–45 minutes.
 
 Fullscreen dialogue defaults on. Existing explicit choices persist. To hear only important warnings during games, suppress ordinary dialogue in Performance and enable Fullscreen warnings in Dialogue. Hidden and Silent mute automatic speech. Optional RAM speech protection allows high RAM alerts through. Normal monitor and cooldown rules still apply.
+
+## Metric alerts
+
+Open Monitoring and scroll to CPU and memory or GPU and temperatures. Turn on the monitor and the Dialogue switch for each metric you want to hear. This switch mirrors the event setting on Dialogue. High is inclusive. Rearm gap is measured in percentage points or degrees Celsius. The section header shows the calculated recovery level.
+
+| Metric | High | Gap | Rearm at or below |
+|---|---:|---:|---:|
+| RAM | 80% | 30 | 50% |
+| CPU | 90% | 40 | 50% |
+| GPU | 95% | 30 | 65% |
+| CPU temperature | 90 °C | 12 °C | 78 °C |
+| GPU temperature | 85 °C | 10 °C | 75 °C |
+
+Existing saved thresholds take precedence. The gap is limited to 1 through the high threshold. Hold (0–300 seconds) defaults to immediate qualification on the first high sample. A lower or missing sample breaks an unfinished hold. A missing sample cannot rearm an alert. Each metric latches independently after qualification, even if delivery is suppressed. A new high alert needs both recovery and a new crossing. For example, RAM readings of 80, 82, 79 and 83 produce one alert. A reading of 50 rearms it.
+
+Cooldown (0–3600 seconds) starts on display. Until explicitly set it follows the personality or general repeat cooldown. A cooldown expiring never releases the latch. Recovery messages are off by default and require an earlier displayed warning. These settings use the existing sample schedule. They do not change automation thresholds or RAM protection.
