@@ -345,6 +345,7 @@ pub unsafe fn run() {
     let mut ac_on = false;
     let mut greeted = false;
     let mut history_line = false;
+    let mut preview_line = false;
     let mut engine = Engine::new(GetTickCount64());
     engine.pack = extra.pack().cloned();
     let mut bubble: Option<bubble::Bubble> = None;
@@ -377,7 +378,7 @@ pub unsafe fn run() {
     let mut shown_key = String::new();
     let mut clock = 0u64;
     let mut prev = 0;
-    let mut chat = GetTickCount64() + 1800000;
+    let mut chat = idle::Schedule::default();
     loop {
         let now = GetTickCount64();
         if extra.wants_ac() != ac_on {
@@ -471,22 +472,7 @@ pub unsafe fn run() {
             break;
         }
         monitor.poll(h, &mut engine, o, mode, now, ram);
-        if now >= chat {
-            chat = now + 1800000 + now % 900000;
-            if !mode.mute
-                && !mode.hidden
-                && (!full || o.on("Fullscreen dialogue"))
-                && profile == 0
-                && bubble.is_none()
-                && engine.events.is_empty()
-                && o.on("monitor-activity")
-                && o.on("idle")
-                && o.on("Monitoring")
-                && o.on("Dialogue")
-            {
-                engine.events.push(("ambient", String::new()));
-            }
-        }
+        let idle_due = chat.due(now, full, o);
         let animated = profile <= 1 && mode.interval != 0 && !mode.hidden;
         let reactive = animated && !mode.no_reactions && !full;
         let mut trigger = false;
@@ -513,9 +499,6 @@ pub unsafe fn run() {
                 companion::now(),
                 reactive && dialogue::metric_index(k).is_none(),
             );
-            if k == "low" && extra.seasonal.allows(k) {
-                trigger = true
-            }
             runner.next = 0
         }
         runner.tick(h, &mut extra, &mut c, mode, &monitor, now, &mut dirty);
@@ -550,13 +533,27 @@ pub unsafe fn run() {
             extra.reaction = None
         }
         let serial = engine.serial;
-        engine.events.retain(|e| e.0 != "resumed");
+        // Inactivity still drives automation. Chatter has a single independent schedule.
+        engine.events.retain(|e| !matches!(e.0, "resumed" | "idle"));
+        if idle_due
+            && allowed(o, mode, "idle")
+            && !test
+            && simulation.is_none()
+            && extra.speak.is_none()
+            && bubble.is_none()
+            && engine.events.is_empty()
+        {
+            engine.events.push(("idle", String::new()));
+        }
         let speech = extra.speak.take();
+        let preview =
+            test || simulation.is_some() || speech.as_ref().is_some_and(|v| v.0 == "preview");
+        let speech = speech.map(|(k, s)| (if k == "preview" { "test" } else { k }, s));
         let pending = engine.next(
             o,
             mode,
             now,
-            if speech.is_some() {
+            if speech.is_some() || test || simulation.is_some() {
                 Some("test")
             } else {
                 bubble.as_ref().map(|b| b.key)
@@ -618,7 +615,7 @@ pub unsafe fn run() {
         if let Some((k, mut line)) = message {
             if let Some(p) = extra.pack() {
                 if !matches!(k, "reminder" | "urgent") {
-                    if let Some(lines) = p.lines.get(k) {
+                    if let Some(lines) = p.lines.get(k).filter(|_| k != "idle" && k != "test") {
                         let i = engine.pick(k, lines.len());
                         line = lines[i].clone();
                     }
@@ -636,6 +633,7 @@ pub unsafe fn run() {
                 }
             }
             history_line = false;
+            preview_line = preview;
             shown_key = simulated.unwrap_or_else(|| {
                 if k == "urgent" {
                     "reminder".into()
@@ -669,15 +667,19 @@ pub unsafe fn run() {
                 bubble = None
             } else if let Some(line) = b.displayed() {
                 if !history_line {
-                    extra.log("Dialogue", line);
+                    if !preview_line {
+                        extra.log("Dialogue", line);
+                    }
                     if reactive && dialogue::METRICS.contains(&b.key) {
                         extra.pulse(b.key, now);
                     }
                     trigger |= extra.seasonal.allows(&shown_key);
                     history_line = true;
                 }
-                engine.displayed(b.key, now, o);
-                if engine.last_line != line {
+                if b.key != "test" {
+                    engine.displayed(b.key, now, o);
+                }
+                if !preview_line && engine.last_line != line {
                     speeches.insert(0, line.into());
                     speeches.truncate(5);
                     engine.last_line = line.into()

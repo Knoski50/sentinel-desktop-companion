@@ -1,4 +1,4 @@
-# Sentinel 0.3.4 • Frame pacing, context menus and metric alerts
+# Sentinel 0.3.5 • Dialogue controls and idle conversation
 
 A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional public updates use WinHTTP without credentials. PowerShell handles the verified local installation. Read [setup and recovery](docs/release.md).
 
@@ -18,7 +18,7 @@ Settings are stored in `%LOCALAPPDATA%\Sentinel\emblem.json`. See [the schema](s
 
 ## Companion features
 
-[Read the 0.3.4 guide](docs/Sentinel-Guide.pdf) or [download the editable Word version](docs/Sentinel-Guide.docx).
+[Read the 0.3.5 guide](docs/Sentinel-Guide.pdf) or [download the editable Word version](docs/Sentinel-Guide.docx).
 
 Open [History](docs/ui/history-wine.png), [Reminders](docs/ui/reminders-wine.png) or [Automation](docs/ui/automation-wine.png) directly from the sidebar. These screenshots are Wine captures. See [the companion guide](docs/companion.md) for scheduling, reaction colors, local packs, hotkeys and display safety. History persistence, automation and command execution start disabled. The AC templates require explicit opt-in and physical testing.
 
@@ -32,10 +32,14 @@ Click the profile at the bottom of the sidebar to cycle, choose directly on Perf
 
 | Profile | Logo cap | Monitoring |
 | --- | --- | --- |
-| Active | 24 fps | All enabled sources, occasional standby chatter linked to idle |
+| Active | 24 fps | All enabled sources, idle conversation every 15 minutes on desktop or 45 minutes in fullscreen by default |
 | Silent | static | Foreground safety, controls and explicitly enabled automation |
 
 Legacy Balanced and Eco configurations and automation targets continue to run. Active is the former Full Awareness. Profiles override preferences in memory. No Windows power plan or ASUS setting is changed. Fullscreen and RAM limits can reduce activity further. See the [baseline](docs/baseline.md), [final audit](docs/audit.md) and [changelog](CHANGELOG.md).
+
+## Dialogue
+
+Under **Dialogue**, set a separate cooldown for each event and direction. Choose seconds, minutes or hours beside its switch. Zero disables the repeat delay. Idle speech has 156 new local lines across the three personalities, with optional interval variation and separate desktop and fullscreen settings. [Dialogue setup](docs/dialogue.md)
 
 ## System awareness
 

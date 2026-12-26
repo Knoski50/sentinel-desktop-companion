@@ -622,7 +622,7 @@ impl Editor {
                             p.cooldown.insert(e.clone(), n as u32);
                         }
                     }
-                    "preview" => d.speak = Some(("test", p.lines.get(e).map_or_else(|| p.greeting.clone(), |v| v[0].clone()))),
+                    "preview" => d.speak = Some(("preview", p.lines.get(e).map_or_else(|| p.greeting.clone(), |v| v[0].clone()))),
                     "export" => note = save(companion::write("personality.json", &p), "personality.json"),
                     "drop" => {
                         if confirm("Remove this personality?") {

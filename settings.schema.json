@@ -423,7 +423,7 @@
         "CPU cooldown": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600,
+          "maximum": 86400,
           "default": 15
         },
         "CPU recovery": {
@@ -447,7 +447,7 @@
         "RAM cooldown": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600,
+          "maximum": 86400,
           "default": 15
         },
         "RAM recovery": {
@@ -471,7 +471,7 @@
         "GPU cooldown": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600,
+          "maximum": 86400,
           "default": 15
         },
         "GPU recovery": {
@@ -495,7 +495,7 @@
         "CPU heat cooldown": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600,
+          "maximum": 86400,
           "default": 15
         },
         "CPU heat recovery": {
@@ -519,7 +519,7 @@
         "GPU heat cooldown": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 3600,
+          "maximum": 86400,
           "default": 15
         },
         "GPU heat recovery": {
@@ -527,9 +527,48 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0
+        },
+        "Desktop idle minutes": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "Fullscreen idle minutes": {
+          "type": "integer",
+          "default": 45,
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "Fullscreen idle": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Vary idle interval": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "patternProperties": {
+        "^wait:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool)$": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "^unit:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool)$": {
+          "type": "integer",
+          "enum": [
+            1,
+            60,
+            3600
+          ]
+        }
+      }
     },
     "emblem": {
       "type": "string",

@@ -755,7 +755,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.4    /    {}",
+                        "Version 0.3.5    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -930,12 +930,57 @@ impl Panel {
                     );
                 } else {
                     sec!("Delivery");
-                    for i in (10..=20).filter(|i| *i != 18) {
+                    for i in (10..=20).filter(|i| *i != 18 && *i != 17) {
                         opt!(i);
                     }
-                    sec!("Event dialogue");
-                    for k in &self.events {
-                        row!(&format!("event{k}"), &k.replace('_', " "), yes(o.on(k)))
+                    sec!("Idle conversation");
+                    for i in 42..46 {
+                        opt!(i);
+                    }
+                    sec!("Event dialogue   •   independent cooldowns");
+                    for k in self
+                        .events
+                        .iter()
+                        .map(String::as_str)
+                        .chain(dialogue::RECOVER)
+                    {
+                        let label = if let Some(i) = dialogue::RECOVER.iter().position(|v| *v == k)
+                        {
+                            format!("{} recovery", ROWS[i + 1].0)
+                        } else {
+                            k.replace('_', " ")
+                        };
+                        let toggle = dialogue::toggle_key(k);
+                        let wait = o.cooldown(k, d.pack());
+                        let unit = o.unit(k);
+                        let name = match unit {
+                            60 => "Minutes",
+                            3600 => "Hours",
+                            _ => "Seconds",
+                        };
+                        let mut line = y;
+                        let wide = width >= 508;
+                        b.row(
+                            x,
+                            &mut line,
+                            if wide { width - 288 } else { width },
+                            &format!("event{toggle}"),
+                            &label,
+                            yes(o.on(toggle)),
+                        );
+                        if !wide {
+                            y = line;
+                        }
+                        let left = x + width - 280;
+                        for (off, w, id, text) in [
+                            (0, 38, "less", "−".to_owned()),
+                            (42, 76, "value", (wait / unit).to_string()),
+                            (122, 38, "more", "+".to_owned()),
+                            (166, 114, "unit", format!("{name}  ›")),
+                        ] {
+                            b.button((left + off, y, w, 44), &format!("{id}:{k}"), &text, false);
+                        }
+                        y += 48;
                     }
                 }
             }
@@ -1014,8 +1059,8 @@ impl Panel {
                                         let k = ROWS[idx].0;
                                         let v = if n == 5 {
                                             yes(o.on(k)).to_string()
-                                        } else if n == 4 && !o.0.contains_key(k) {
-                                            o.get("Repeat cooldown").to_string()
+                                        } else if n == 4 {
+                                            o.cooldown(key, d.pack()).to_string()
                                         } else {
                                             o.get(k).to_string()
                                         };
@@ -1192,7 +1237,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.4");
+                row!("", "Installed version", "0.3.5");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1364,7 +1409,7 @@ impl Panel {
                 if d.save_error {
                     "Error • Could not save companion settings"
                 } else if self.note.is_empty() {
-                    "Saved   /   Sentinel 0.3.4"
+                    "Saved   /   Sentinel 0.3.5"
                 } else {
                     &self.note
                 },
@@ -1474,6 +1519,59 @@ impl Panel {
                     let key = id.trim_start_matches('-');
                     let num = |at: usize| key[at..].parse::<usize>().unwrap_or_default();
                     match key {
+                        _ if key.split_once(':').is_some_and(|(cmd, _)| {
+                            matches!(cmd, "less" | "more" | "unit" | "value")
+                        }) =>
+                        {
+                            let (cmd, k) = key.split_once(':').unwrap();
+                            let o = &mut c.awareness;
+                            let unit = o.unit(k);
+                            let wait = o.cooldown(k, d.pack());
+                            match cmd {
+                                "unit" => {
+                                    let n = wait / unit;
+                                    let options = [
+                                        format!("{n} seconds"),
+                                        format!("{} minutes", n.min(1440)),
+                                        format!("{} hours", n.min(24)),
+                                    ];
+                                    if let Some(i) = extra::choose(
+                                        self.h,
+                                        &[&options[0], &options[1], &options[2]],
+                                    ) {
+                                        let scale = [1, 60, 3600][i];
+                                        o.change_wait(k, n * scale, scale);
+                                    }
+                                }
+                                "value" => {
+                                    let choices: Vec<_> =
+                                        [0, 1, 2, 3, 5, 10, 15, 20, 24, 30, 45, 60, 90, 120]
+                                            .into_iter()
+                                            .filter(|n| n * unit <= 86400)
+                                            .map(|v| v.to_string())
+                                            .collect();
+                                    let mut labels = vec!["Use inherited cooldown"];
+                                    labels.extend(choices.iter().map(String::as_str));
+                                    if let Some(i) = extra::choose(self.h, &labels) {
+                                        if i == 0 {
+                                            o.0.remove(&dialogue::cooldown_key(k));
+                                            o.0.remove(&format!("unit:{k}"));
+                                        } else {
+                                            o.change_wait(
+                                                k,
+                                                choices[i - 1].parse::<i32>().unwrap() * unit,
+                                                unit,
+                                            );
+                                        }
+                                    }
+                                }
+                                _ => o.change_wait(
+                                    k,
+                                    wait + if cmd == "less" { -unit } else { unit },
+                                    unit,
+                                ),
+                            }
+                        }
                         "seasons" => {
                             self.editor.seasons = true;
                             self.editor.detail = true;
@@ -1637,7 +1735,16 @@ impl Panel {
                             }
                         }
                         _ if key.starts_with("sim") => self.simulate = Some(key[3..].into()),
-                        _ if key.starts_with("opt") => c.awareness.adjust(num(3), delta),
+                        _ if key.starts_with("opt") => {
+                            let idx = num(3);
+                            if (24..42).contains(&idx) && (idx - 24) % 4 == 0 {
+                                let k = dialogue::METRICS[(idx - 24) / 4];
+                                let secs = c.awareness.cooldown(k, d.pack());
+                                c.awareness.change_wait(k, secs + 5 * delta, 1);
+                            } else {
+                                c.awareness.adjust(idx, delta)
+                            }
+                        }
                         _ if key.starts_with("event") || key.starts_with("monitor-") => {
                             if key.starts_with("monitor-") {
                                 self.restart = true;

@@ -28,27 +28,31 @@ pub const ROWS: &[(&str, i32, i32, i32, i32)] = &[
     ("Logging", 0, 0, 1, 1),
     ("CPU gap", 40, 1, 110, 1),
     ("CPU hold", 0, 0, 300, 5),
-    ("CPU cooldown", 15, 0, 3600, 5),
+    ("CPU cooldown", 15, 0, 86400, 5),
     ("CPU recovery", 0, 0, 1, 1),
     ("RAM gap", 30, 1, 110, 1),
     ("RAM hold", 0, 0, 300, 5),
-    ("RAM cooldown", 15, 0, 3600, 5),
+    ("RAM cooldown", 15, 0, 86400, 5),
     ("RAM recovery", 0, 0, 1, 1),
     ("GPU gap", 30, 1, 110, 1),
     ("GPU hold", 0, 0, 300, 5),
-    ("GPU cooldown", 15, 0, 3600, 5),
+    ("GPU cooldown", 15, 0, 86400, 5),
     ("GPU recovery", 0, 0, 1, 1),
     ("CPU heat gap", 12, 1, 110, 1),
     ("CPU heat hold", 0, 0, 300, 5),
-    ("CPU heat cooldown", 15, 0, 3600, 5),
+    ("CPU heat cooldown", 15, 0, 86400, 5),
     ("CPU heat recovery", 0, 0, 1, 1),
     ("GPU heat gap", 10, 1, 110, 1),
     ("GPU heat hold", 0, 0, 300, 5),
-    ("GPU heat cooldown", 15, 0, 3600, 5),
+    ("GPU heat cooldown", 15, 0, 86400, 5),
     ("GPU heat recovery", 0, 0, 1, 1),
+    ("Desktop idle minutes", 15, 1, 1440, 1),
+    ("Fullscreen idle minutes", 45, 1, 1440, 1),
+    ("Fullscreen idle", 1, 0, 1, 1),
+    ("Vary idle interval", 0, 0, 1, 1),
 ];
 pub const METRICS: [&str; 5] = ["cpu", "ram", "gpu", "cpu_hot", "gpu_hot"];
-const RECOVER: [&str; 5] = ["cpu_ok", "ram_ok", "gpu_ok", "cpu_cool", "gpu_cool"];
+pub const RECOVER: [&str; 5] = ["cpu_ok", "ram_ok", "gpu_ok", "cpu_cool", "gpu_cool"];
 pub fn metric_index(k: &str) -> Option<usize> {
     METRICS
         .iter()
@@ -61,7 +65,40 @@ struct Alert {
     latched: bool,
     announced: bool,
 }
+pub fn toggle_key(k: &str) -> &str {
+    RECOVER
+        .iter()
+        .position(|v| *v == k)
+        .map_or(k, |i| ROWS[25 + 4 * i].0)
+}
+pub fn cooldown_key(k: &str) -> String {
+    if let Some(i) = METRICS.iter().position(|&v| v == k) {
+        ROWS[24 + i * 4].0.to_owned()
+    } else {
+        format!("wait:{k}")
+    }
+}
 impl Options {
+    pub fn cooldown(&self, k: &str, pack: Option<&crate::companion::Pack>) -> i32 {
+        self.0
+            .get(&cooldown_key(k))
+            .copied()
+            .or_else(|| pack?.cooldown.get(k).map(|v| *v as i32))
+            .unwrap_or_else(|| self.get("Repeat cooldown"))
+            .clamp(0, 86400)
+    }
+    pub fn unit(&self, k: &str) -> i32 {
+        match self.0.get(&format!("unit:{k}")) {
+            Some(60) => 60,
+            Some(3600) => 3600,
+            _ => 1,
+        }
+    }
+    pub fn change_wait(&mut self, k: &str, seconds: i32, unit: i32) {
+        self.0.insert(cooldown_key(k), seconds.clamp(0, 86400));
+        self.0.insert(format!("unit:{k}"), unit);
+    }
+
     pub fn rearm(&self, i: usize) -> i32 {
         self.get(ROWS[1 + i].0) - self.get(ROWS[22 + i * 4].0)
     }
@@ -131,6 +168,7 @@ pub fn allowed(o: &Options, m: Mode, k: &str) -> bool {
         && o.on("Monitoring")
         && o.on("Dialogue")
         && o.on(k)
+        && (k != "idle" || o.on("monitor-activity") && (!m.full || o.on("Fullscreen idle")))
         && (!m.full || o.on("Fullscreen dialogue") || important(k) && o.on("Fullscreen warnings"))
 }
 #[derive(Default)]
@@ -144,6 +182,9 @@ pub struct Engine {
     queue: Vec<(u8, &'static str, String, u64)>,
     pending: Option<(&'static str, usize)>,
     seed: u64,
+    bags: [crate::idle::Bag; 4],
+    custom_name: String,
+    pub inactive: bool,
 
     pub last_event: String,
     pub decision: String,
@@ -250,27 +291,13 @@ impl Engine {
         }
         n
     }
-    pub fn displayed(&mut self, k: &str, now: u64, o: &Options) {
+    pub fn displayed(&mut self, k: &str, now: u64, _o: &Options) {
         if let Some((id, i)) = self.pending.take() {
             if id == k {
                 if let Some(i) = METRICS.iter().position(|&v| v == k) {
                     self.alerts[i].announced = true;
                 }
-                let override_secs = metric_index(k).and_then(|i| {
-                    let key = ROWS[24 + 4 * i].0;
-                    o.0.contains_key(key).then(|| o.get(key) as u32)
-                });
-                self.history.insert(
-                    id,
-                    (
-                        i,
-                        now + override_secs
-                            .or_else(|| self.pack.as_ref().and_then(|p| p.cooldown.get(k)).copied())
-                            .unwrap_or(o.get("Repeat cooldown") as u32)
-                            as u64
-                            * 1000,
-                    ),
-                );
+                self.history.insert(id, (i, now));
             }
         }
     }
@@ -288,8 +315,25 @@ impl Engine {
         now: u64,
         active: Option<&str>,
     ) -> Option<(&'static str, String)> {
-        self.queue
-            .retain(|(_, k, _, until)| now < *until && allowed(o, m, k));
+        let pack = self.pack.as_ref();
+        let disabled = |k: &str| {
+            pack.is_some_and(|p| {
+                p.disabled
+                    .iter()
+                    .any(|v| v == k || metric_index(k).is_some_and(|i| v == METRICS[i]))
+            })
+        };
+        let cooling = |k: &str| {
+            self.history
+                .get(k)
+                .is_some_and(|e| now.saturating_sub(e.1) < o.cooldown(k, pack) as u64 * 1000)
+        };
+        self.queue.retain(|(_, k, _, until)| {
+            now < *until && allowed(o, m, k) && !disabled(k) && !cooling(k) && *k != "idle"
+        });
+        if self.events.iter().any(|e| e.0 != "idle") || !self.queue.is_empty() || active.is_some() {
+            self.events.retain(|e| e.0 != "idle");
+        }
         if self.events.is_empty()
             && (self.queue.is_empty()
                 || active.is_some()
@@ -313,6 +357,7 @@ impl Engine {
                 "music" | "pause" => "media",
                 "usb_in" | "usb_out" => "usb",
                 "sleep" | "wake" => "sleep",
+                "morning" | "night" => "clock",
                 _ => k,
             }
         }
@@ -327,12 +372,7 @@ impl Engine {
                 "monitoring off"
             } else if !o.on("Dialogue") {
                 "dialogue off"
-            } else if !o.on(key)
-                || self
-                    .pack
-                    .as_ref()
-                    .is_some_and(|p| p.disabled.iter().any(|v| v == key))
-            {
+            } else if !o.on(key) || disabled(key) {
                 "event off"
             } else if !allowed(o, m, key) {
                 if m.full {
@@ -340,7 +380,7 @@ impl Engine {
                 } else {
                     "profile"
                 }
-            } else if self.history.get(key).is_some_and(|e| now < e.1) {
+            } else if cooling(key) {
                 "event cooldown"
             } else if active == Some(key) {
                 "already active"
@@ -383,17 +423,31 @@ impl Engine {
             self.pending = Some((k, 0));
             return Some((k, value));
         }
-        if k == "ambient" {
+        if k == "idle" {
+            use chrono::Timelike;
+            let voice = o.get("Personality") as usize;
+            let text = if let Some((p, lines)) = self
+                .pack
+                .as_ref()
+                .and_then(|p| Some((p, p.lines.get("idle")?)))
+                .filter(|(_, l)| !l.is_empty())
+            {
+                if self.custom_name != p.name {
+                    self.bags[3] = Default::default();
+                    self.custom_name = p.name.clone();
+                }
+                self.bags[3].custom(lines, &mut self.seed)
+            } else {
+                self.bags[voice].built_in(
+                    voice,
+                    chrono::Local::now().hour(),
+                    self.inactive,
+                    self.db.get(k)?,
+                    &mut self.seed,
+                )
+            };
             self.pending = Some((k, 0));
-            return Some((
-                k,
-                [
-                    "Still here. Ready when you are.",
-                    "Another quiet minute. Suspicious.",
-                    "Standing by.",
-                ][o.get("Personality") as usize]
-                    .into(),
-            ));
+            return Some((k, text));
         }
         let options = self.db.get(k)?;
         self.seed ^= self.seed << 13;
@@ -543,6 +597,7 @@ mod tests {
 }
 impl Engine {
     pub fn baseline(&mut self) {
+        self.inactive = false;
         self.ac = AcState::default();
         self.queue.clear();
         self.states.clear();
@@ -862,5 +917,86 @@ mod metric_tests {
             }
             assert_eq!(e.events.iter().filter(|x| x.0 == METRICS[i]).count(), 2);
         }
+    }
+}
+
+#[cfg(test)]
+mod refinement {
+    use super::*;
+    #[test]
+    fn wait_units_persist_and_directions_stay_independent() {
+        let mut o = Options::default();
+        o.change_wait("plug", 7200, 3600);
+        o.change_wait("wifi_on", 60, 60);
+        o.change_wait("unplug", 0, 1);
+        let o: Options = serde_json::from_slice(&serde_json::to_vec(&o).unwrap()).unwrap();
+        assert_eq!(o.unit("plug"), 3600);
+        assert_eq!(o.unit("wifi_on"), 60);
+        let mut e = Engine::new(3);
+        for (time, key, show) in [
+            (0, "plug", true),
+            (1, "wifi_on", true),
+            (2, "unplug", true),
+            (3, "unplug", true),
+            (4, "wifi_off", true),
+            (60000, "wifi_on", false),
+            (60001, "wifi_on", true),
+            (7199999, "plug", false),
+            (7200000, "plug", true),
+        ] {
+            e.events.push((key, String::new()));
+            assert_eq!(
+                e.choose(&o, Mode::default(), time).is_some(),
+                show,
+                "{key} {time}"
+            );
+        }
+    }
+    #[test]
+    fn custom_idle_previews_and_suppression() {
+        let mut e = Engine::new(7);
+        let mut o = Options::default();
+        let mut pack = crate::companion::Pack::default();
+        pack.name = "Example".into();
+        pack.lines.insert(
+            "idle".into(),
+            vec!["one".into(), "two".into(), "three".into()],
+        );
+        pack.cooldown.insert("idle".into(), 0);
+        e.pack = Some(pack);
+        let m = Mode::default();
+        let mut seen = std::collections::BTreeSet::new();
+        for n in 0..3 {
+            let state = (e.seed, e.history.clone());
+            e.simulate("idle", &o, m).unwrap();
+            assert_eq!(state, (e.seed, e.history.clone()));
+            e.events.push(("idle", String::new()));
+            assert!(seen.insert(e.choose(&o, m, n).unwrap().1));
+        }
+        let full = Mode { full: true, ..m };
+        assert!(allowed(&o, full, "idle"));
+        o.0.insert("Fullscreen idle".into(), 0);
+        assert!(!allowed(&o, full, "idle") && allowed(&o, full, "low"));
+        e.events.push(("idle", String::new()));
+        assert!(e.choose(&o, full, 120000).is_none());
+        assert!(e.choose(&o, m, 120001).is_none());
+    }
+    #[test]
+    fn stale_queue_cannot_survive_changes() {
+        let mut e = Engine::new(1);
+        let o = Options::default();
+        let m = Mode::default();
+        e.events.push(("wifi_on", "A".into()));
+        assert!(e.next(&o, m, 0, Some("music")).is_none());
+        e.events.push(("wifi_off", String::new()));
+        assert!(e.next(&o, m, 500, Some("music")).is_none());
+        e.pack = Some(crate::companion::Pack {
+            disabled: vec!["wifi_off".into()],
+            ..Default::default()
+        });
+        assert!(e.choose(&o, m, 1000).is_none());
+        e.events.push(("idle", String::new()));
+        assert!(e.next(&o, m, 2000, Some("plug")).is_none());
+        assert!(e.choose(&o, m, 2001).is_none());
     }
 }

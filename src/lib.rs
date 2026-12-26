@@ -518,4 +518,5 @@ fn fullscreen_restore() {
         assert!(i.apply(&mut c, false));
     }
 }
+pub mod idle;
 pub mod pacing;
