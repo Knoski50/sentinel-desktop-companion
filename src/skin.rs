@@ -38,7 +38,7 @@ pub fn root() -> PathBuf {
 pub fn built() -> Vec<Skin> {
     serde_json::from_str(include_str!("../assets/skins.json")).unwrap()
 }
-fn plain(path: &Path) -> bool {
+pub(crate) fn plain(path: &Path) -> bool {
     let Ok(m) = fs::symlink_metadata(path) else {
         return false;
     };
@@ -76,7 +76,7 @@ pub fn image(path: &Path) -> Option<(usize, usize, Vec<u8>)> {
     }
     Some((frame.width as usize, frame.height as usize, bytes))
 }
-fn valid(id: &str) -> bool {
+pub(crate) fn valid(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
         && id

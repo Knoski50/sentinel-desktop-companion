@@ -142,6 +142,13 @@ impl Options {
 pub fn lines() -> Map<String, Vec<String>> {
     serde_json::from_str(include_str!("../assets/dialogue.json")).unwrap()
 }
+pub fn known_event(key: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| lines().into_keys().collect())
+        .contains(key)
+}
 pub fn important(k: &str) -> bool {
     matches!(k, "low" | "cpu_hot" | "gpu_hot" | "ram")
 }
@@ -193,12 +200,46 @@ pub struct Engine {
     pub ac: AcState,
 }
 impl Engine {
+    pub fn deferred(seed: u64) -> Self {
+        Self {
+            seed: seed | 1,
+            ..Default::default()
+        }
+    }
+    pub fn ensure_lines(&mut self) {
+        if self.db.is_empty() {
+            self.db = lines()
+        }
+    }
+    pub fn clear_context(&mut self) {
+        self.queue.retain(|v| {
+            !matches!(
+                v.1,
+                "game"
+                    | "long_game"
+                    | "game_end"
+                    | "typing"
+                    | "full_media"
+                    | "window_media"
+                    | "game_media"
+                    | "away"
+                    | "returning"
+            )
+        });
+    }
+    pub fn clear_occasion(&mut self) {
+        self.queue.retain(|v| v.1 != "occasion")
+    }
     pub fn new(seed: u64) -> Self {
         Self {
             db: lines(),
             seed: seed | 1,
             ..Default::default()
         }
+    }
+    pub fn retain_context(&mut self, t: &crate::session::Tracker) {
+        self.queue.retain(|v| t.relevant(v.1));
+        self.events.retain(|v| t.relevant(v.0));
     }
     pub fn edge(&mut self, id: &'static str, value: String, k: &'static str) {
         if self
@@ -394,6 +435,7 @@ impl Engine {
             let priority = match key {
                 "low" | "cpu_hot" | "gpu_hot" => 5,
                 "plug" | "unplug" => 4,
+                "occasion" => 3,
                 "ram" => 3,
                 "wifi_on" | "wifi_change" | "wifi_off" | "wake" => 2,
                 _ => 1,
@@ -419,9 +461,16 @@ impl Engine {
             self.last_event = k.into()
         }
         self.decision += &format!("{k} selected");
-        if RECOVER.contains(&k) {
+        if RECOVER.contains(&k) || k == "occasion" || k == "startup" && value.starts_with("!") {
             self.pending = Some((k, 0));
-            return Some((k, value));
+            return Some((
+                k,
+                if k == "startup" {
+                    value[1..].to_owned()
+                } else {
+                    value
+                },
+            ));
         }
         if k == "idle" {
             use chrono::Timelike;
@@ -999,4 +1048,29 @@ mod refinement {
         assert!(e.next(&o, m, 2000, Some("plug")).is_none());
         assert!(e.choose(&o, m, 2001).is_none());
     }
+}
+#[test]
+fn staged_context() {
+    let mut e = Engine::deferred(2);
+    assert!(e.db.is_empty());
+    e.ensure_lines();
+    let mut o = Options::default();
+    o.change_wait("game", 3600, 60);
+    let m = Mode::default();
+    e.events.push(("startup", "Good morning.".into()));
+    assert!(e.choose(&o, m, 0).unwrap().1.contains("Good morning."));
+    for (now, k, show) in [
+        (1, "game", true),
+        (2, "game", false),
+        (3, "long_game", true),
+        (4, "window_media", true),
+        (5, "full_media", true),
+    ] {
+        e.events.push((k, String::new()));
+        assert_eq!(e.choose(&o, m, now).is_some(), show);
+    }
+    e.events.push(("game_media", String::new()));
+    e.next(&o, m, 6, Some("idle"));
+    e.retain_context(&Default::default());
+    assert!(e.choose(&o, m, 7).is_none());
 }

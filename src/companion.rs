@@ -106,7 +106,7 @@ pub struct Pack {
 }
 impl Pack {
     pub fn valid(&self) -> bool {
-        let keys = crate::dialogue::lines();
+        use crate::dialogue::known_event;
         let text = |v: &String| v.len() <= 256 && !v.chars().any(char::is_control);
         self.name == self.name.trim()
             && !matches!(
@@ -123,7 +123,7 @@ impl Pack {
             .into_iter()
             .all(text)
             && self.lines.iter().all(|(k, v)| {
-                keys.contains_key(k)
+                known_event(k)
                     && !v.is_empty()
                     && v.len() <= 24
                     && v.iter().all(|s| text(s) && !s.trim().is_empty())
@@ -131,8 +131,8 @@ impl Pack {
             && self
                 .cooldown
                 .iter()
-                .all(|(k, v)| keys.contains_key(k) && *v <= 86400)
-            && self.disabled.iter().all(|k| keys.contains_key(k))
+                .all(|(k, v)| known_event(k) && *v <= 86400)
+            && self.disabled.iter().all(|k| known_event(k))
     }
 }
 pub fn unzip(src: &Path, dest: &Path) -> Option<()> {
@@ -149,12 +149,22 @@ pub fn unzip(src: &Path, dest: &Path) -> Option<()> {
         let n = entry.name().to_owned();
         if !matches!(
             n.as_str(),
-            "skin.json" | "emblem.png" | "thumbnail.png" | "glow.png" | "personality.json"
+            "skin.json"
+                | "emblem.png"
+                | "thumbnail.png"
+                | "glow.png"
+                | "personality.json"
+                | "effect.json"
+                | "particle.png"
         ) || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
         {
             return None;
         }
-        let cap = if n.ends_with(".json") {
+        let cap = if n == "particle.png" {
+            262144
+        } else if n == "effect.json" {
+            16384
+        } else if n.ends_with(".json") {
             131072
         } else {
             4194304
@@ -344,6 +354,14 @@ pub struct Data {
     pub reminders: Vec<Reminder>,
     pub packs: Vec<Pack>,
     pub active: String,
+    pub sessions: crate::session::Options,
+    pub calendar: crate::calendar::Calendar,
+    pub effects: crate::effects::Library,
+    pub awake: crate::awakening::Settings,
+    #[serde(skip)]
+    pub reaction_key: String,
+    #[serde(skip)]
+    last_pulse: Map<String, u64>,
     pub seasonal: crate::season::Settings,
     pub pulses: Map<String, Pulse>,
     pub persist: bool,
@@ -396,9 +414,30 @@ impl Default for Data {
             reminders: vec![],
             packs: vec![],
             active: String::new(),
+            sessions: Default::default(),
+            calendar: Default::default(),
+            effects: Default::default(),
+            awake: Default::default(),
+            reaction_key: String::new(),
+            last_pulse: Default::default(),
             seasonal: Default::default(),
             pulses: [
-                "plug", "unplug", "offline", "online", "cpu_hot", "gpu_hot", "reminder", "manual",
+                "plug",
+                "unplug",
+                "offline",
+                "online",
+                "cpu_hot",
+                "gpu_hot",
+                "reminder",
+                "manual",
+                "low",
+                "ram",
+                "game",
+                "long_game",
+                "returning",
+                "full_media",
+                "window_media",
+                "game_media",
             ]
             .into_iter()
             .map(|k| {
@@ -409,7 +448,8 @@ impl Default for Data {
                         color: match k {
                             "plug" | "online" => 0x48edaa,
                             "unplug" | "offline" => 0xffa536,
-                            "reminder" => 0x70cbff,
+                            "reminder" | "full_media" | "window_media" | "game_media"
+                            | "returning" => 0x70cbff,
                             _ => 0xff4556,
                         },
                         duration: 1200,
@@ -452,6 +492,7 @@ impl Data {
             .ok()
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or_default();
+        d.normalize();
         d.capacity = d.capacity.clamp(50, 5000);
         d.retention = d.retention.clamp(1, 365);
         d.packs.retain(Pack::valid);
@@ -467,6 +508,27 @@ impl Data {
             d.prune(now())
         }
         d
+    }
+    pub fn normalize(&mut self) {
+        for (k, v) in Self::default().pulses {
+            self.pulses.entry(k).or_insert(v);
+        }
+        self.effects.items.retain(|v| v.valid());
+        self.effects.items.truncate(32);
+        self.calendar.days.truncate(47);
+        if self.calendar.days.len() < crate::calendar::DAYS.len() {
+            self.calendar.days.extend(
+                crate::calendar::Calendar::default()
+                    .days
+                    .into_iter()
+                    .skip(self.calendar.days.len()),
+            )
+        }
+        for item in &mut self.calendar.days {
+            item.frequency = item.frequency.min(2)
+        }
+        self.awake.duration = self.awake.duration.clamp(500, 5000);
+        self.awake.exit_ms = self.awake.exit_ms.clamp(100, 500);
     }
     pub fn save(&mut self) {
         self.save_error = !write("companion.json", self);
@@ -579,6 +641,16 @@ impl Data {
     }
     pub fn pulse(&mut self, k: &str, ms: u64) {
         if let Some(v) = self.pulses.get(k).filter(|p| p.enabled) {
+            let wait = self.awake.cooldown.get(k).copied().unwrap_or(0) as u64 * 1000;
+            if self
+                .last_pulse
+                .get(k)
+                .is_some_and(|last| ms.saturating_sub(*last) < wait)
+            {
+                return;
+            }
+            self.last_pulse.insert(k.into(), ms);
+            self.reaction_key = k.into();
             self.reaction = Some((ms, v.clone()))
         }
     }
@@ -594,7 +666,7 @@ impl Data {
                 let temp = base.join(format!(".extract-{}-{n}", std::process::id()));
                 let archive = dir.extension().is_some_and(|x| x == "zip");
                 if archive {
-                    if fs::create_dir(&temp).is_err() {
+                    if !crate::skin::plain(&dir) || fs::create_dir(&temp).is_err() {
                         continue;
                     }
                     if unzip(&dir, &temp).is_none() {
@@ -604,7 +676,11 @@ impl Data {
                     dir = temp.clone()
                 }
                 let f = dir.join("personality.json");
-                if f.is_file()
+                if dir.join("effect.json").is_file() {
+                    if crate::effects::import(&dir, &mut self.effects.items).is_some() {
+                        n += 1
+                    }
+                } else if f.is_file()
                     && !f.is_symlink()
                     && !dir.is_symlink()
                     && fs::read_dir(&dir).is_ok_and(|v| v.count() == 1)
@@ -956,4 +1032,18 @@ fn legacy_targets_and_status() {
     d.running.clear();
     d.master(false);
     assert_eq!(d.status(), "Disabled");
+}
+#[test]
+fn upgrade_awakening() {
+    let mut data: Data =
+        serde_json::from_str(r#"{"master":true,"pulses":{},"commands":true}"#).unwrap();
+    data.normalize();
+    assert!(data.master && data.commands && data.pulses.contains_key("game"));
+    data.calendar.days[0].date = "01-28".into();
+    data.sessions.minutes[0] = 12;
+    data.awake.enabled = false;
+    let next: Data = serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
+    assert_eq!(next.sessions.minutes[0], 12);
+    assert!(!next.awake.enabled);
+    assert_eq!(next.calendar.days[0].date, "01-28");
 }

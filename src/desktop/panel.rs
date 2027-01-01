@@ -11,7 +11,7 @@ pub(super) unsafe fn block(dc: HDC, x: i32, y: i32, w: i32, h: i32, col: u32, r:
 use sentinel::dialogue::{lines, ROWS};
 use std::collections::HashMap;
 mod extra;
-const PAGES: [&str; 11] = [
+const PAGES: [&str; 12] = [
     "Overview",
     "Appearance",
     "Monitoring",
@@ -23,6 +23,7 @@ const PAGES: [&str; 11] = [
     "History",
     "Reminders",
     "Automation",
+    "Celebrations",
 ];
 const WHITE: u32 = 0xf6f6fa;
 const DIM: u32 = 0xa3a4b1;
@@ -755,7 +756,7 @@ impl Panel {
                 }
                 b.text(
                     &format!(
-                        "Version 0.3.5    /    {}",
+                        "Version 0.4.0    /    {}",
                         self.info
                             .get(1)
                             .filter(|s| !s.is_empty())
@@ -928,8 +929,10 @@ impl Panel {
                         "Fullscreen",
                         ["Animated", "Static", "Hidden"][c.fullscreen as usize]
                     );
+                    self.editor.draw(b, d, 13, x, &mut y, width, &self.events);
                 } else {
                     sec!("Delivery");
+                    row!("exzGreet", "Startup greeting", yes(d.awake.greeting));
                     for i in (10..=20).filter(|i| *i != 18 && *i != 17) {
                         opt!(i);
                     }
@@ -1237,7 +1240,7 @@ impl Panel {
                 y += ((self.events.len() as i32 + 1) / 2) * 46;
             }
             if page == 6 {
-                row!("", "Installed version", "0.3.5");
+                row!("", "Installed version", "0.4.0");
                 row!("", "Channel", "GitHub stable");
                 row!("auto", "Check daily", yes(!c.manual_updates));
                 sec!("Release information");
@@ -1297,7 +1300,7 @@ impl Panel {
                 );
                 y += 60;
                 sec!("About");
-                row!("", "Sentinel", "0.3.1   /   Windows x64");
+                row!("", "Sentinel", "0.4.0   /   Windows x64");
                 row!("", "Rendering", "Native GDI");
                 row!("", "Project", "Knoski50 / Sentinel");
             }
@@ -1305,7 +1308,7 @@ impl Panel {
                 self.editor.draw(
                     b,
                     d,
-                    if self.editor.seasons { 11 } else { page },
+                    if self.editor.seasons { 12 } else { page },
                     x,
                     &mut y,
                     width,
@@ -1350,7 +1353,7 @@ impl Panel {
                 )
             }
             b.text("×", w - 53, 14, 38, 26, DIM, false, DT_CENTER);
-            let gap = ((h - 178) / 11).clamp(28, 43);
+            let gap = ((h - 178) / 12).clamp(24, 43);
             for (i, n) in PAGES.iter().enumerate() {
                 let v = 87 + gap * i as i32;
                 let hot = b.hit((12, v, side - 24, gap - 4), &format!("nav{i}"));
@@ -1409,7 +1412,7 @@ impl Panel {
                 if d.save_error {
                     "Error • Could not save companion settings"
                 } else if self.note.is_empty() {
-                    "Saved   /   Sentinel 0.3.5"
+                    "Saved   /   Sentinel 0.4.0"
                 } else {
                     &self.note
                 },

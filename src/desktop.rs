@@ -305,7 +305,8 @@ pub unsafe fn run() {
                 .eq_ignore_ascii_case(&p.to_string_lossy())
         });
     }
-    c.emblem = skin::load(&c.emblem, "emblem").id;
+    let active_skin = skin::load(&c.emblem, "emblem");
+    c.emblem = active_skin.id.clone();
     c.dialogue_skin = skin::load(&c.dialogue_skin, "dialogue").id;
     if c.pos.is_none() {
         place(&mut c)
@@ -344,16 +345,27 @@ pub unsafe fn run() {
     let mut runner = automation::Runner::default();
     let mut ac_on = false;
     let mut greeted = false;
+    let mut stage = 0u8;
+    let mut show = awakening::Show::default();
+    let mut input = activity::ActivityInput::default();
+    let mut session_on = false;
+    let mut calendar_check = 0;
+    let mut occasion: Option<usize> = None;
+    let mut last_date = None;
+    let mut startup_occasion = false;
+    let mut particle_requested = false;
+    let mut special_request = None;
+    let mut effect_key = String::new();
     let mut history_line = false;
     let mut preview_line = false;
-    let mut engine = Engine::new(GetTickCount64());
+    let mut engine = Engine::deferred(GetTickCount64());
     engine.pack = extra.pack().cloned();
     let mut bubble: Option<bubble::Bubble> = None;
     let mut test = std::env::args().any(|a| a == "--test-dialogue");
     let mut ram = 0;
     let mut next = 0;
     let mut full = fullscreen();
-    let mut logo = Emblem::styled(c.width, skin::load(&c.emblem, "emblem"), false);
+    let mut logo = Emblem::styled(c.width, active_skin, false);
     let mut surface = Surface::new(logo.w, logo.h);
     let mut width = c.width;
     let mut m: MSG = zeroed();
@@ -468,13 +480,60 @@ pub unsafe fn run() {
             monitor.reset(&mut engine);
         }
         let safe = profile != 3 && !mode.no_updates && !mode.full && !mode.hidden;
-        if updates.step(&c, safe, h, &mut dirty) {
+        if (stage >= 4 && show.boot.is_none() || updates.action != 0)
+            && updates.step(&c, safe, h, &mut dirty)
+        {
             break;
         }
-        monitor.poll(h, &mut engine, o, mode, now, ram);
+        monitor.poll(h, &mut engine, o, mode, now, ram, stage);
+        if stage == 1 && profile != 3 && o.on("Dialogue") || simulation.is_some() {
+            engine.ensure_lines();
+        }
+        let enabled = stage >= 3
+            && extra.sessions.enabled
+            && profile < 2
+            && !mode.hidden
+            && o.on("monitor-activity")
+            && o.on("Monitoring");
+        if enabled && (m.message == WM_TIMER && m.wParam == 1 || !session_on) {
+            input.sample(h, &extra.sessions, mode, &monitor.source, now, &mut engine)
+        } else if !enabled && session_on {
+            input.reset(h);
+            engine.clear_context();
+        }
+        session_on = enabled;
         let idle_due = chat.due(now, full, o);
         let animated = profile <= 1 && mode.interval != 0 && !mode.hidden;
         let reactive = animated && !mode.no_reactions && !full;
+        if stage == 0 && animated && extra.awake.enabled {
+            show.boot = Some(epoch.elapsed().as_millis() as u64);
+        }
+        if stage >= 2
+            && (extra.changed
+                || extra.calendar.enabled && (now >= calendar_check || old.full != full))
+        {
+            calendar_check = now + 60000;
+            let today = chrono::Local::now().date_naive();
+            let next_day = extra.calendar.today(today, full);
+            let rollover = last_date.is_some_and(|d| d != today);
+            if next_day != occasion || rollover {
+                engine.clear_occasion();
+            }
+            occasion = next_day;
+            last_date = Some(today);
+            if rollover && greeted {
+                if let Some(i) = occasion.filter(|&i| extra.calendar.due(i, today, false)) {
+                    engine.events.push((
+                        "occasion",
+                        extra.calendar.days[i].greeting(
+                            i,
+                            o.get("Personality") as usize,
+                            &extra.calendar.person,
+                        ),
+                    ));
+                }
+            }
+        }
         let mut trigger = false;
         if old.full != mode.full {
             extra.event(
@@ -493,12 +552,7 @@ pub unsafe fn run() {
             runner.next = 0;
         }
         for &(k, _) in &engine.events {
-            extra.event(
-                k,
-                now,
-                companion::now(),
-                reactive && dialogue::metric_index(k).is_none(),
-            );
+            extra.event(k, now, companion::now(), false);
             runner.next = 0
         }
         runner.tick(h, &mut extra, &mut c, mode, &monitor, now, &mut dirty);
@@ -519,17 +573,48 @@ pub unsafe fn run() {
                 bubble.take();
             }
         }
-        if !greeted {
+        if !greeted && stage >= 2 && show.boot.is_none() {
             greeted = true;
-            if reactive && !mode.mute && o.on("Dialogue") {
-                if let Some(p) = extra.pack().filter(|p| !p.greeting.is_empty()) {
-                    if extra.speak.is_none() {
-                        extra.speak = Some(("test", p.greeting.clone()))
-                    }
+            if profile == 0 && !test {
+                let date = chrono::Local::now().date_naive();
+                if let Some(i) = occasion.filter(|&i| {
+                    extra.calendar.startup && extra.calendar.due(i, date, true) && o.on("occasion")
+                }) {
+                    startup_occasion = true;
+                    engine.events.push((
+                        "occasion",
+                        extra.calendar.days[i].greeting(
+                            i,
+                            o.get("Personality") as usize,
+                            &extra.calendar.person,
+                        ),
+                    ));
+                } else if extra.awake.greeting && o.on("startup") {
+                    use chrono::Timelike;
+                    let greeting = extra
+                        .pack()
+                        .filter(|p| !p.greeting.is_empty())
+                        .map(|p| format!("!{}", p.greeting))
+                        .unwrap_or_else(|| {
+                            awakening::salutation(
+                                chrono::Local::now().hour(),
+                                monitor.readings[5],
+                                o.get("Battery %"),
+                            )
+                            .into()
+                        });
+                    engine.events.push(("startup", greeting));
                 }
             }
         }
-        if !reactive {
+        if !animated
+            || mode.no_reactions
+            || full
+                && !matches!(
+                    extra.reaction_key.as_str(),
+                    "game" | "long_game" | "game_media" | "full_media"
+                )
+        {
             extra.reaction = None
         }
         let serial = engine.serial;
@@ -549,6 +634,9 @@ pub unsafe fn run() {
         let preview =
             test || simulation.is_some() || speech.as_ref().is_some_and(|v| v.0 == "preview");
         let speech = speech.map(|(k, s)| (if k == "preview" { "test" } else { k }, s));
+        if !engine.events.is_empty() {
+            engine.ensure_lines();
+        }
         let pending = engine.next(
             o,
             mode,
@@ -615,7 +703,13 @@ pub unsafe fn run() {
         if let Some((k, mut line)) = message {
             if let Some(p) = extra.pack() {
                 if !matches!(k, "reminder" | "urgent") {
-                    if let Some(lines) = p.lines.get(k).filter(|_| k != "idle" && k != "test") {
+                    if let Some(lines) = p.lines.get(k).filter(|_| {
+                        k != "idle"
+                            && k != "test"
+                            && !(k == "occasion"
+                                && occasion
+                                    .is_some_and(|i| !extra.calendar.days[i].text.is_empty()))
+                    }) {
                         let i = engine.pick(k, lines.len());
                         line = lines[i].clone();
                     }
@@ -670,10 +764,38 @@ pub unsafe fn run() {
                     if !preview_line {
                         extra.log("Dialogue", line);
                     }
-                    if reactive && dialogue::METRICS.contains(&b.key) {
+                    if (reactive
+                        || (animated
+                            && !mode.no_reactions
+                            && matches!(b.key, "game" | "long_game" | "game_media" | "full_media")))
+                        && !preview_line
+                        && b.key != "test"
+                    {
                         extra.pulse(b.key, now);
                     }
-                    trigger |= extra.seasonal.allows(&shown_key);
+                    if !preview_line {
+                        special_request = occasion.filter(|&i| {
+                            extra.calendar.days.get(i).is_some_and(|day| {
+                                if b.key == "occasion" {
+                                    !startup_occasion || extra.calendar.startup
+                                } else {
+                                    day.frequency == 2
+                                        && (b.key != "startup" || extra.calendar.startup)
+                                }
+                            })
+                        });
+                        if b.key == "occasion" {
+                            startup_occasion = false;
+                            if let Some(day) = occasion.and_then(|i| extra.calendar.days.get_mut(i))
+                            {
+                                day.seen = chrono::Local::now().date_naive().to_string();
+                                extra.save();
+                            }
+                        }
+                        particle_requested = true;
+                        effect_key.clone_from(&shown_key);
+                    }
+                    trigger |= !preview_line && extra.seasonal.allows(&shown_key);
                     history_line = true;
                 }
                 if b.key != "test" {
@@ -755,6 +877,27 @@ pub unsafe fn run() {
         }
         prev = frame_ms;
         let due = frames.due(ns, tick);
+        if show
+            .exit
+            .is_some_and(|t| !animated || frame_ms - t >= extra.awake.exit_ms as u64)
+        {
+            break;
+        }
+        let can_draw = animated && !mode.no_particles;
+        if std::mem::take(&mut particle_requested) && can_draw {
+            show.trigger(&extra, &effect_key, special_request.take(), frame_ms);
+        }
+        if extra.seasonal.preview {
+            show.sample = None;
+        }
+        if extra.effects.preview.is_some() {
+            particles.cancel_preview();
+        }
+        if show.live.is_some() {
+            particles.cancel_live();
+            trigger = false;
+        }
+        repaint |= show.advance(&mut extra, frame_ms, animated, reactive, can_draw, full);
         let particle_frame = particles.advance(
             &mut extra.seasonal,
             frame_ms,
@@ -777,12 +920,28 @@ pub unsafe fn run() {
                 extra.reaction = None
             }
             let changed = logo.react(&c, mode, clock, surface.bytes(), effect);
-            if let Some(burst) = particles.visible() {
+            let season_preview = particles.previewing() && show.sample.is_none();
+            let overlay = show.overlay(
+                &extra,
+                frame_ms,
+                now,
+                logo.w,
+                logo.h,
+                surface.bytes(),
+                season_preview,
+            );
+            if let Some(burst) = particles.visible().filter(|_| {
+                show.exit.is_none()
+                    && (season_preview || show.live.is_none() && show.sample.is_none())
+            }) {
                 burst.draw(frame_ms, logo.w, logo.h, surface.bytes());
                 surface.present(h, x, y);
                 burst.restore(surface.bytes());
-            } else if changed || refresh {
+            } else if changed || refresh || overlay {
                 surface.present(h, x, y)
+            }
+            if overlay {
+                show.restore(surface.bytes())
             }
             if refresh && IsWindowVisible(h) == 0 {
                 ShowWindow(h, SW_SHOWNOACTIVATE);
@@ -855,6 +1014,7 @@ pub unsafe fn run() {
                     format!("Wi-Fi {}   •   Internet {}", state("wifi"), state("net")),
                     format!("Playing {}   •   ASUS unavailable", state("media")),
                     "Network verified by user • other hardware unverified".into(),
+                    format!("Activity   {:?}", input.tracker.current),
                     format!("Event   {}", engine.last_event),
                     format!(
                         "Decision   {}",
@@ -892,44 +1052,68 @@ pub unsafe fn run() {
                 &extra,
             );
         }
+        if due || tick == 0 || stage == 0 {
+            stage = (stage + 1).min(4);
+        }
         dirty = false;
         // Sleep until the absolute frame deadline or input, whichever comes first.
-        if tick != 0 {
-            loop {
-                let wait = frames
-                    .next
-                    .saturating_sub(epoch.elapsed().as_nanos() as u64);
-                if wait == 0 {
+        loop {
+            if tick != 0 {
+                loop {
+                    let wait = frames
+                        .next
+                        .saturating_sub(epoch.elapsed().as_nanos() as u64);
+                    if wait == 0 {
+                        if PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                            break;
+                        }
+                        m = zeroed();
+                        m.hwnd = h;
+                        m.message = WM_TIMER;
+                        m.wParam = 2;
+                        break;
+                    }
+                    if MsgWaitForMultipleObjectsEx(
+                        0,
+                        null(),
+                        wait.div_ceil(1_000_000) as u32,
+                        QS_ALLINPUT,
+                        MWMO_INPUTAVAILABLE,
+                    ) == WAIT_FAILED
+                    {
+                        return;
+                    }
                     if PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
                         break;
                     }
-                    m = zeroed();
-                    m.hwnd = h;
-                    m.message = WM_TIMER;
-                    m.wParam = 2;
+                }
+                if m.message == WM_QUIT {
                     break;
                 }
-                if MsgWaitForMultipleObjectsEx(
-                    0,
-                    null(),
-                    wait.div_ceil(1_000_000) as u32,
-                    QS_ALLINPUT,
-                    MWMO_INPUTAVAILABLE,
-                ) == WAIT_FAILED
-                {
-                    return;
-                }
-                if PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                    break;
-                }
-            }
-            if m.message == WM_QUIT {
+            } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+                m.message = WM_QUIT;
                 break;
             }
-        } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+            if m.message != WM_INPUT {
+                break;
+            }
+            input.input(m.lParam);
+            DispatchMessageW(&m);
+            if tick > 0 && epoch.elapsed().as_nanos() as u64 >= frames.next {
+                m = zeroed();
+                m.hwnd = h;
+                m.message = WM_TIMER;
+                m.wParam = 2;
+                break;
+            }
+        }
+        if m.message == WM_QUIT {
             break;
         }
         let pt = m.pt;
+        if m.message == WM_APP + 5 && m.wParam == WM_TIMECHANGE as usize {
+            calendar_check = 0
+        }
         if m.message == WM_TIMER && m.wParam == 68 {
             KillTimer(h, 68);
             runner.next = 0;
@@ -1002,6 +1186,11 @@ pub unsafe fn run() {
                     updates.action = std::mem::take(&mut p.action);
                 }
                 if close {
+                    particles.cancel_preview();
+                    show.sample = None;
+                    show.demo = None;
+                    show.preview = None;
+                    repaint = true;
                     panel = None
                 }
                 dirty = m.message != WM_MOUSEMOVE || m.wParam & 1 != 0;
@@ -1145,6 +1334,10 @@ pub unsafe fn run() {
                     2 => c.visible = !c.visible,
                     3 => c.pass = !c.pass,
                     4 => place(&mut c),
+                    5 if animated && extra.awake.exit && show.exit.is_none() => {
+                        show.exit = Some(epoch.elapsed().as_millis() as u64);
+                        continue;
+                    }
                     5 => break,
                     6 => {
                         extra.master(!extra.master);
@@ -1177,6 +1370,7 @@ pub unsafe fn run() {
 }
 mod panel;
 use panel::Panel;
+mod activity;
 mod automation;
 mod bubble;
 mod monitor;

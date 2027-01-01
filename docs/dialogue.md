@@ -6,6 +6,8 @@ Open Settings → Dialogue. Enable Typewriter to reveal one character at a time.
 
 The bubble uses a separate click-through, nonactivating layered window. Its position is relative to the center of the emblem. It changes sides near work-area edges. The selected font and drawing surface live only for the message. No animation timer remains for the bubble after dismissal.
 
+See [session dialogue and startup greetings](awakening.md) for the 0.4.0 categories.
+
 ## Event cooldowns
 
 ![Dialogue settings under Wine](ui/dialogue-335-wine.png)
@@ -22,7 +24,7 @@ The three assets/idle-*.txt files add 52 lines per personality. Local-time tags 
 
 ## Editing the database
 
-Edit assets/dialogue.json in the source tree and rebuild. The file is compiled into the executable so the distributed app remains standalone. Preserve all 24 keys. Each array has nine distinct strings in this order.
+Edit assets/dialogue.json in the source tree and rebuild. The file is compiled into the executable so the distributed app remains standalone. Preserve all 35 keys. Each array has nine distinct strings in this order.
 
 | Array positions | Style |
 | --- | --- |

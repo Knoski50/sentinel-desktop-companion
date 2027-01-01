@@ -457,7 +457,9 @@ fn profiles_and_migration() {
 }
 #[test]
 fn stable_versions() {
-    assert!(newer("v0.3.10"));
+    assert!(newer("v0.4.10"));
+    assert!(!newer("v0.3.10"));
+    assert!(!newer("v0.4.0"));
     for tag in ["0.3", "v0.2.2", "v0.2.2+build", "v0.3.0-rc.1", "v0.2.1"] {
         assert!(!newer(tag))
     }
@@ -518,5 +520,9 @@ fn fullscreen_restore() {
         assert!(i.apply(&mut c, false));
     }
 }
+pub mod awakening;
+pub mod calendar;
+pub mod effects;
 pub mod idle;
 pub mod pacing;
+pub mod session;

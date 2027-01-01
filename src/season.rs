@@ -334,6 +334,15 @@ impl Effects {
         }
         before != (self.live.active, self.preview.active) || show || start
     }
+    pub fn cancel_preview(&mut self) {
+        self.preview.active = false;
+    }
+    pub fn cancel_live(&mut self) {
+        self.live.active = false;
+    }
+    pub fn previewing(&self) -> bool {
+        self.preview.active
+    }
     pub fn visible(&mut self) -> Option<&mut Burst> {
         if self.preview.active {
             self.preview.storage.as_mut()

@@ -1,3 +1,4 @@
+mod controls;
 use super::super::automation::MODES;
 use super::*;
 use sentinel::companion::*;
@@ -27,6 +28,8 @@ pub(super) struct Editor {
     pack: usize,
     event: usize,
     pulse: usize,
+    occasion: usize,
+    effect: usize,
 }
 fn step(n: usize, z: i32, len: usize) -> usize {
     (n as i32 + z).rem_euclid(len.max(1) as i32) as usize
@@ -69,6 +72,9 @@ impl Editor {
         w: i32,
         events: &[String],
     ) {
+        if matches!(page, 2 | 11 | 13) {
+            return self.options(b, d, page, x, y, w);
+        }
         let top = *y;
         let mut left = top;
         let lx = x;
@@ -144,7 +150,7 @@ impl Editor {
             };
         }
         match page {
-            11 => {
+            12 => {
                 let s = &d.seasonal;
                 sec!("Seasonal Effects");
                 row!("flakes", "Enable seasonal effects", yes(s.enabled));
@@ -203,6 +209,11 @@ impl Editor {
                     row!("dur", "Duration • ms", p.duration);
                     row!("strength", "Intensity • %", p.strength);
                     btn!("excolor", &format!("Glow color   #{:06X}", p.color));
+                    btn!(
+                        "exzWait",
+                        &format!("Cooldown   {} s", d.awake.cooldown.get(k).unwrap_or(&0))
+                    );
+                    btn!("exzDemo", "Preview reaction");
                 }
             }
             3 => {
@@ -472,6 +483,9 @@ impl Editor {
         events: &[String],
         input: Option<String>,
     ) -> String {
+        if let Some(key) = k.strip_prefix('z') {
+            return self.customize(h, key, d, events, input);
+        }
         let mut note = String::new();
         macro_rules! edit {
             ($v:expr) => {

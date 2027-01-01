@@ -262,5 +262,126 @@
     "Morning hours started.",
     "A new morning has begun.",
     "Morning monitoring active."
+  ],
+  "game": [
+    "Locked in already. Good luck!",
+    "Party ready. I'm cheering from here.",
+    "Game on. Find your rhythm.",
+    "I see the serious chair posture has begun.",
+    "My contribution is staying out of the way.",
+    "Time to look busy between rounds.",
+    "Enjoy your gaming session.",
+    "Wishing you a good match.",
+    "I hope this run goes well."
+  ],
+  "long_game": [
+    "One more match, right?",
+    "Long run. A stretch might help.",
+    "Save point and a drink soon?",
+    "That quick game has developed chapters.",
+    "Even your chair deserves an intermission.",
+    "Time flies when there are side quests.",
+    "Consider a short break between rounds.",
+    "You've been playing for a while. Rest your eyes soon.",
+    "A brief stretch might feel good."
+  ],
+  "game_end": [
+    "GG. We survived.",
+    "Back to base. Nice run.",
+    "Lobby closed. Welcome back.",
+    "The desktop boss is back.",
+    "Civilization has been restored.",
+    "The cursor is free again.",
+    "Welcome back to the desktop.",
+    "Your game session has wrapped up.",
+    "I hope you enjoyed the session."
+  ],
+  "game_media": [
+    "Trading the controller for a show?",
+    "From the arena to the front row.",
+    "Time for the post-game feature.",
+    "Finally giving those fingers a break?",
+    "The cutscene is taking over.",
+    "A rare visit to spectator mode.",
+    "Enjoy a little viewing time after your game.",
+    "A change of pace after that long session.",
+    "I hope the show helps you unwind."
+  ],
+  "full_media": [
+    "Enjoying the show?",
+    "That's a proper cinema session.",
+    "Front row seats today.",
+    "Still watching? Fair enough.",
+    "The screen has the floor.",
+    "I'll keep the commentary brief.",
+    "I hope you're enjoying the show.",
+    "Settled in for a long viewing session.",
+    "Enjoy the rest of your program."
+  ],
+  "window_media": [
+    "Taking a little entertainment break?",
+    "Nice spot for a mini theater.",
+    "Side screen, main adventure.",
+    "That little window has staying power.",
+    "Your desktop has a supporting cast.",
+    "So much entertainment in one rectangle.",
+    "Enjoying the video?",
+    "I hope you're finding that interesting.",
+    "A little company on the desktop."
+  ],
+  "typing": [
+    "Those fingers are putting in overtime.",
+    "Nice streak at the keyboard.",
+    "Time for a quick wrist stretch?",
+    "The keyboard is earning its keep.",
+    "That's a fairly ambitious typing session.",
+    "Your space bar could use a holiday.",
+    "You've been working steadily. Relax your hands for a moment.",
+    "Consider a brief pause from the keyboard.",
+    "A quick stretch may help after that long session."
+  ],
+  "away": [
+    "I'll watch the base.",
+    "Taking the quiet shift.",
+    "AFK guard on duty.",
+    "The chair seems to be on leave.",
+    "I'll keep the pixels in order.",
+    "A rare moment of peace.",
+    "Standing by until you return.",
+    "I'll keep things quiet.",
+    "Taking a pause with you."
+  ],
+  "returning": [
+    "Welcome back, teammate!",
+    "Back in the party!",
+    "Ready to pick it up again?",
+    "Look who finally came back.",
+    "I kept your spot warm. Figuratively.",
+    "The long intermission is over.",
+    "Welcome back. Ready when you are.",
+    "Good to have you back.",
+    "I hope you had a good break."
+  ],
+  "startup": [
+    "{value} What's the mission?",
+    "{value} Ready to play.",
+    "{value} Your companion is online.",
+    "{value} You summoned me?",
+    "{value} All systems operational. Mostly.",
+    "{value} Back in my usual corner.",
+    "{value} Ready when you are.",
+    "{value} Sentinel is online.",
+    "{value} Wishing you a smooth session."
+  ],
+  "occasion": [
+    "Time to celebrate!",
+    "A special day unlocked!",
+    "Here's to today!",
+    "A tiny party on your screen.",
+    "I saved you a spot at the party.",
+    "Just a little confetti.",
+    "Warm wishes for today.",
+    "Wishing you a lovely celebration.",
+    "Enjoy your special day."
   ]
 }

@@ -551,16 +551,82 @@
           "default": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        "game": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "long_game": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "game_end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "game_media": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "full_media": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "window_media": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "typing": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "away": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "returning": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "startup": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "occasion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
         }
       },
       "additionalProperties": false,
       "patternProperties": {
-        "^wait:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool)$": {
+        "^wait:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool|game|long_game|game_end|game_media|full_media|window_media|typing|away|returning|startup|occasion)$": {
           "type": "integer",
           "minimum": 0,
           "maximum": 86400
         },
-        "^unit:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool)$": {
+        "^unit:(wifi_on|wifi_off|wifi_change|online|offline|mode|plan|plug|unplug|low|cpu|gpu|ram|cpu_hot|gpu_hot|usb_in|usb_out|idle|music|pause|sleep|wake|night|morning|cpu_ok|ram_ok|gpu_ok|cpu_cool|gpu_cool|game|long_game|game_end|game_media|full_media|window_media|typing|away|returning|startup|occasion)$": {
           "type": "integer",
           "enum": [
             1,

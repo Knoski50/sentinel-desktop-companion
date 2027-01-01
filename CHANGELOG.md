@@ -1,8 +1,10 @@
-# Sentinel 0.3.5 — Dialogue refinement
+# Sentinel 0.4.0 — Awakening & contextual awareness
 
-- Set independent repeat delays for each event direction and metric recovery in Dialogue. Pick seconds, minutes or hours. Zero removes the repeat delay while metric rearm rules stay active.
-- Discover 156 new local idle lines across Gamer, Sarcastic and Professional. Shuffle selection respects local time and supports custom idle lines.
-- Set desktop and fullscreen idle intervals independently. Defaults are 15 and 45 minutes. Optional variation is ±10%. Switching modes starts a fresh interval.
-- Previewing speech leaves automatic selection and cooldowns alone. Stale idle lines never queue, and suppressed alerts no longer start seasonal effects.
+- Choose a startup animation and greeting, preview reactions and adjust each reaction's cooldown.
+- Recognize active gaming, extended productivity, time away and supported foreground media sessions. Media comments wait for interaction. Tune timing in Monitoring and individual messages in Dialogue.
+- Turn on Celebrations for local holiday greetings, birthday wishes, anniversaries and custom dates. Choose an effect or import your own PNG and JSON particle pack.
+- Preserve existing preferences, optional RAM protection, fullscreen controls, Silent mode and the existing updater. No new runtime dependencies.
 
-Existing preferences and pack overrides carry over. Download the installer for an installed copy or the portable ZIP for portable use. SHA256SUMS.txt covers the executable, installer and both archives.
+Movable holiday tables cover 2025–2035. Check your regional dates in Celebrations. Session detection depends on foreground app identification and Windows playback support.
+
+[Guide and upgrade notes](https://github.com/Knoski50/sentinel-desktop-companion/blob/v0.4.0/docs/awakening.md)

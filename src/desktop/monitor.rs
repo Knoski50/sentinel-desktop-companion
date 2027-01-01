@@ -8,6 +8,7 @@ struct Status {
     wifi: Option<String>,
     net: Option<bool>,
     media: Option<bool>,
+    source: String,
 }
 struct Worker {
     tx: SyncSender<u64>,
@@ -62,7 +63,13 @@ impl Worker {
                 if let Some(m) = &manager {
                     s.media = Some(
                         m.GetCurrentSession()
-                            .and_then(|s| s.GetPlaybackInfo())
+                            .and_then(|session| {
+                                s.source = session
+                                    .SourceAppUserModelId()
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_default();
+                                session.GetPlaybackInfo()
+                            })
                             .and_then(|i| i.PlaybackStatus())
                             .is_ok_and(|v| {
                                 v==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
@@ -296,6 +303,7 @@ pub struct Monitor {
     pub usb_registered: bool,
     pub success: [Option<(i32, u64)>; 6],
     worker: Option<Worker>,
+    pub source: String,
     epoch: u64,
     prev: Option<(u64, u64)>,
     gpu: Gpu,
@@ -361,6 +369,7 @@ impl Monitor {
         m: Mode,
         now: u64,
         ram: u32,
+        stage: u8,
     ) {
         self.changed = false;
         if m.profile == 3 || !o.on("Monitoring") || m.hidden {
@@ -382,7 +391,7 @@ impl Monitor {
         } else {
             o.get("Sample seconds") as u64 * 1000
         };
-        if o.on("monitor-network") || m.profile != 2 && o.on("monitor-media") {
+        if stage >= 1 && (o.on("monitor-network") || m.profile != 2 && o.on("monitor-media")) {
             let worker = self.worker.get_or_insert_with(|| {
                 Worker::new(
                     h as usize,
@@ -405,7 +414,11 @@ impl Monitor {
                 if let Some(a) = v.net {
                     e.edge("net", a.to_string(), if a { "online" } else { "offline" })
                 }
+                if v.media.is_none() {
+                    self.source.clear()
+                }
                 if let Some(a) = v.media {
+                    self.source = if a { v.source } else { String::new() };
                     e.edge("media", a.to_string(), if a { "music" } else { "pause" })
                 }
                 self.changed = true;
@@ -423,7 +436,7 @@ impl Monitor {
             }
             self.changed = true;
         }
-        if m.profile == 2 {
+        if m.profile == 2 || stage < 2 {
             return;
         }
         if now >= self.next {
@@ -495,7 +508,7 @@ impl Monitor {
                 }
             }
         }
-        if now >= self.sensors && o.on("monitor-graphics") {
+        if stage >= 4 && now >= self.sensors && o.on("monitor-graphics") {
             self.sensors = now
                 + if slow {
                     60000
@@ -516,6 +529,7 @@ impl Monitor {
 }
 impl Monitor {
     pub fn reset(&mut self, e: &mut Engine) {
+        self.source.clear();
         self.epoch += 1;
         self.next = 0;
         self.power_due = 0;

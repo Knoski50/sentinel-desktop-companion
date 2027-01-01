@@ -1,8 +1,14 @@
-# Sentinel 0.3.5 • Dialogue controls and idle conversation
+# Sentinel 0.4.0 • Awakening & contextual awareness
 
 A stationary notification-area companion for x64 Windows 10 and 11. The unsigned portable app runs offline without administrator privileges. A per-user NSIS installer is also available. Optional public updates use WinHTTP without credentials. PowerShell handles the verified local installation. Read [setup and recovery](docs/release.md).
 
 ![Sentinel settings and desktop emblem under Wine](docs/preview.png)
+
+## New in 0.4.0
+
+[Setup, privacy, pack format and migration](docs/awakening.md) · [Example particle pack](examples/fireflies)
+
+Use Monitoring to adjust session detection and Dialogue to choose which greetings you hear. Enable Celebrations to add your birthday or local holiday dates. Appearance contains the startup sequence, reaction controls and particle pack editor. These features use local data and the existing frame scheduler.
 
 ## Independent branding and seasonal effects
 

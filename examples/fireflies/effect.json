@@ -1,0 +1,19 @@
+{
+  "id": "fireflies",
+  "name": "Fireflies",
+  "author": "Sentinel",
+  "description": "Tiny drifting lights at dusk",
+  "size": [5, 14],
+  "count": 14,
+  "speed": 0.13,
+  "gravity": 0.05,
+  "drift": 0.09,
+  "rotation": 1.2,
+  "opacity": 0.84,
+  "emission": "rise",
+  "duration": 5000,
+  "fade": [500, 1000],
+  "events": ["returning"],
+  "seasons": ["Summer"],
+  "occasions": ["Earth Day"]
+}
